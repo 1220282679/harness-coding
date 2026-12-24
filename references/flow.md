@@ -1,0 +1,124 @@
+---
+name: harness-coding-flow
+version: 3.0.0
+description: Human-readable flow conventions for harness-coding v3. Explains artifact shapes inferred from files, flow.toml node projection, --flow and --next output, the evidence journal, gates, assumptions, and close-out.
+---
+
+# Flow Conventions (v3)
+
+`references/flow.toml` is the machine source for profiles, node order, and prompt bindings. This file explains the conventions a person or model needs when the short SKILL.md summary is not enough.
+
+## Shapes are inferred, not chosen
+
+There is no channel-selection question. The files that exist determine the shape:
+
+| Files present | Shape | Nodes |
+|---------------|-------|-------|
+| `specs/<slug>/spec.md` | `full` | draft, plan, execute, review, close |
+| `specs/<slug>/intent.md` | `standard` | draft, execute, review, close |
+| neither | no artifacts | nothing to project; answer without files |
+
+Signatures are matched in `flow.toml` declaration order, so `spec.md` wins when both files happen to exist. In full shape the review and deferred sections belong to `tasks.md`; in standard shape the task lines, `## Review`, and `## Deferred` all live in `intent.md`.
+
+Default to no artifacts for questions, tiny obvious edits, and reviews whose verdict is the deliverable. Add artifacts when a design needs review or durable trace matters; adding `spec.md` later is how a standard chain grows into a full one.
+
+## Reading progress
+
+`python scripts/artifact-check.py --flow specs/<slug>` projects the first node that is not yet passed:
+
+```text
+profile: full
+node: execute
+next: T2
+blockers: none
+suggest: none
+```
+
+- `node:` is the current or first blocked node.
+- When a node is blocked, `blockers:` is a header line followed by `- <reason>` lines; `next` is `none` and the exit code is 1.
+- A `close` failure lists every validation error and appends `validation failed: <n> error(s)`.
+- `suggest:` is a read-only list joined by `; ` and is always the last line. It never changes the exit code; ignore it when it does not help. Current hints cover a missing `plan.md`, missing `tasks.md`, task file without task lines, missing `Approach:`, and an unconfirmed safety assumption.
+
+`python scripts/artifact-check.py --next specs/<slug>` answers "what can be done next?" with exactly three lines:
+
+```text
+task: T2 (AC-1, AC-3)
+verify: <command or none>
+open_blocking: 0
+```
+
+`open_blocking` counts `open` review items at level `blocker` or `major` in the owning artifact (`minor` does not count). A blocked projection, a missing task, or no unchecked task yields `task: none` and exit code 1. A registered-but-empty `verify[test]:` yields `verify: none`; it does not fall back to a flat `verify:`.
+
+## Tasks, gates, and evidence
+
+Tasks are lines such as:
+
+```text
+- [ ] T1 (AC-1): <description>; verify: <command>
+- [x] T2 (AC-1): <description>; verify[test]: <command>; Output: <excerpt>
+```
+
+- Every task must reference at least one known AC, and every AC must be covered by a task.
+- A checked task must carry `Output:` evidence. Evidence is pasted command output, never memory.
+- `verify[<gate>]:` registers a gate-specific command for `lint`, `format`, `type`, `test`, or `contract`. A flat `verify:` registers the `test` gate. An explicit empty `verify[test]:` counts as registered with no command and never falls back.
+- `GATE-NA(<gate>)` may exempt `lint`, `format`, `type`, or `test`, never `contract`. Declare every exemption under `## Gate Exemptions` with a reason and scope; validation checks that use and declaration pair. A non-applicable gate is never silently skipped.
+- Quoted semicolons do not end a command (`python -c "import sys; print('ok')"` is one command); an unquoted `;` followed by a known clause key starts the next clause.
+
+## Optional evidence journal
+
+A full chain opts in by writing `Evidence: journal` in the `spec.md` header above the first `##` heading. Standard `intent.md` does not support the journal.
+
+Run a registered command:
+
+```bash
+python scripts/artifact-check.py --run-gate specs/<slug> T2 test
+```
+
+Preconditions: full shape, `Evidence: journal`, and a registered non-empty command for the requested gate; the `contract` gate also requires a non-empty `Contract:` header. Failures here exit 2 without running anything or writing a record.
+
+The runner executes the registered command in the repository root, merges stdout and stderr, decodes UTF-8 with replacement, hashes the output, and appends one JSON object per line to `specs/<slug>/evidence.jsonl`:
+
+```json
+{"ts":"2026-12-24T06:10:03Z","slug":"v3-kernel","task":"T2","gate":"test","cmd":"python -c \"import sys; print('ok')\"","exit":0,"out_sha":"<64 lowercase hex>","head":"a1b2c3d"}
+```
+
+Exit codes: 0 when the command exit code is 0, 1 when the command fails or times out (timeout records exit 124), and 2 for usage or registration errors. The printed line includes `out_sha` (first 12 chars) and the journal path relative to the current directory.
+
+Validation of a journal chain requires each checked task to have a `gate=test` record whose latest exit code is 0. Only `gate=test` records count as task evidence; other gates are trace only. Schema errors are reported per line and never crash validation; the report shows `- (invalid record: line <n>)` for bad lines, and the flow projection treats bad records as absent. `head` is trace information only, not a freshness gate.
+
+## Assumptions and confirmation
+
+Record self-decided assumptions in the `Assumptions:` field of `spec.md` or `intent.md`, above the first `##` heading:
+
+```text
+Assumptions:
+- A1: legacy untagged entry, valid and non-blocking
+- A2 [confirmed]: explicit user decision or low-risk self-decision
+- A3 [unconfirmed]: open question, non-blocking
+- A4 [unconfirmed] [risk=safety]: safety-relevant assumption needing confirmation
+```
+
+The block ends at the first non-empty line that does not start with `-`. A bullet that is not a valid assumption line is a validation error. An `[unconfirmed] [risk=safety]` entry blocks closing until confirmed; `[risk=safety]` is only valid after `[unconfirmed]`.
+
+Confirmation itself is required before irreversible or externally visible actions, public contracts, data models, and architecture-level choices (new port, event, or table schema). Other questions are left to the model's judgment; when no user can be asked, take the conservative option and record that the user could not be asked.
+
+## Review and close-out
+
+Review entries live under `## Review`:
+
+```text
+- R1 [resolved]: <finding>
+- R2 [open|blocker]: <finding>
+- R3 [open|minor]: <finding>
+```
+
+An `open` `blocker` or `major` finding makes closing illegal; `minor` is recorded without blocking. Unknown status or a missing level is a validation error.
+
+Before closing, run `python scripts/artifact-check.py specs/` and re-run the full gate set for any code change. Validate covers the baseline artifact rules, the journal evidence rules when declared, ADR link files, and opt-in method modules. Then derive the reply from artifacts plus the diff using `references/templates/output-contract.md`. No report file is written; `python scripts/derive-report.py specs/<slug>` prints the traceable view to stdout on demand.
+
+## Continuation and naming
+
+- The slug is the requirement's short kebab-case name; one directory `specs/<slug>/` per chain.
+- A follow-up on the same topic appends task lines (and updates artifacts) under the same slug; a new or unrelated task starts a new slug. Never append into another chain's directory.
+- Checkpoint artifacts at phase boundaries so a fresh session can resume from `tasks.md` or `intent.md` alone.
+- Adding new acceptance criteria is append-only: add a new AC and re-point tasks; never rewrite an existing AC silently.

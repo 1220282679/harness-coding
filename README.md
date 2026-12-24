@@ -1,0 +1,102 @@
+# harness-coding (v3)
+
+A harness-agnostic coding methodology skill: infer the artifact shape from the files that already exist, drive work through a small markdown artifact set, enforce quality gates with real command output, and optionally keep an append-only evidence journal. Runtime scripts use only the Python standard library (Python 3.11+).
+
+## What v3 changes
+
+- **No channel selection and no adapter layer.** The presence of `spec.md` or `intent.md` implies the profile; capabilities are resolved at runtime against the tools visible in the session.
+- **Flow projection is data-driven.** `references/flow.toml` declares profiles, node order, and prompt bindings. `--flow` and `--next` read progress from artifacts.
+- **Evidence is optional and mechanical.** A full `spec.md` may declare `Evidence: journal`; `--run-gate` executes a registered task command and appends one JSON line to `evidence.jsonl`.
+- **Methods are opt-in modules.** `Method:` in the full spec opts into `adr`, `cdd`, `bdd`, or `tdd` on top of the default `sdd` core.
+- **Structure is checked.** `--conformance` validates `references/`, prompts, templates, and the capability contract.
+
+## Install
+
+Build the slim bundle or copy the runtime surface (`SKILL.md`, `references/`, `scripts/`, `LICENSE`) into your host skill directory:
+
+```bash
+python scripts/build-dist.py          # writes dist/harness-coding/ and a reproducible zip
+```
+
+Supported install locations are host-specific, for example `.claude/skills/` or `~/.claude/skills/` for Claude Code, `.opencode/skills/` or `~/.config/opencode/skills/` for opencode, and `.codex/skills/` or `~/.codex/skills/` for Codex. Copy or link the generated `dist/harness-coding/` directory there.
+
+## Host preauthorization examples
+
+The repository intentionally ships **no host configuration files**. The snippets below are examples only; add them yourself in your host's configuration and adjust for your host version.
+
+Claude Code (your own `.claude/settings.json`):
+
+```json
+{
+  "permissions": {
+    "allow": [
+      "Bash(python scripts/artifact-check.py*)",
+      "Bash(python scripts/derive-report.py*)",
+      "Bash(python scripts/find-skill.py*)"
+    ]
+  }
+}
+```
+
+opencode (your own `opencode.json`):
+
+```json
+{
+  "permission": {
+    "bash": {
+      "python scripts/artifact-check.py*": "allow",
+      "python scripts/derive-report.py*": "allow",
+      "python scripts/find-skill.py*": "allow"
+    }
+  }
+}
+```
+
+- **WorkBuddy**: approve the three script commands on first use, or add them to your session allowlist.
+- **Codex**: configure sandbox/approval rules in your own host settings for the same three commands.
+
+The skill only assumes these three runtime script names; the kernel lives inside `scripts/hc/` and has no additional entrypoints.
+
+## Commands
+
+```bash
+python scripts/artifact-check.py specs/<slug>        # validate one chain (or a specs/ directory)
+python scripts/artifact-check.py --flow specs/<slug> # node / next / blockers / read-only suggest
+python scripts/artifact-check.py --next specs/<slug> # task / verify / open_blocking
+python scripts/artifact-check.py --run-gate specs/<slug> T1 test  # execute registered command + journal
+python scripts/artifact-check.py --conformance references/        # references/SKILL structure checks
+python scripts/derive-report.py specs/<slug>          # on-demand traceable view on stdout
+python scripts/find-skill.py "<query>"                # probe conditional skill libraries
+```
+
+`--flow` and `--next` are read-only projections. The `suggest:` line in `--flow` output is an optional hint and never changes the exit code.
+
+## Artifacts and concepts
+
+- **No artifacts**: the default for questions, small obvious edits, and reviews whose verdict is the deliverable.
+- **Standard shape**: `specs/<slug>/intent.md` with `Intent:`, `Verify:`, task lines, and `## Review`.
+- **Full shape**: `specs/<slug>/spec.md`, `plan.md`, and `tasks.md`; optional header fields (`Method:`, `Evidence:`, `Contract:`, `Assumptions:`) stay above the first `##`.
+- Prompts live in `references/prompts/`; templates live in `references/templates/`; method details live in `references/methods.md`; flow details and journal semantics live in `references/flow.md`.
+- `Assumptions:` entries may be tagged `[confirmed]` or `[unconfirmed] [risk=safety]`; an unconfirmed safety assumption blocks closing.
+
+## Repository layout
+
+- `SKILL.md` — short entry prompt loaded first.
+- `references/` — contract, flow, methods, conditional skill index, prompts, templates.
+- `scripts/` — three executable entrypoints plus `scripts/hc/` kernel package, and `build-dist.py`.
+- `fixtures/` — regression fixture suites used by the commands below.
+- `specs/` — historical chains kept as validation fixtures.
+
+## Verification
+
+```bash
+ruff check scripts/ --isolated --select E,F,W,UP,B,SIM,RUF --line-length 120
+ruff format --check scripts/ --line-length 120
+mypy --strict scripts/
+python scripts/artifact-check.py --fixtures fixtures/
+python scripts/artifact-check.py --migrate-fixtures fixtures/migrate/
+python scripts/find-skill.py --fixtures fixtures/skills/
+python scripts/artifact-check.py specs/
+python scripts/artifact-check.py --conformance references/
+python scripts/build-dist.py
+```

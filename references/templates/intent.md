@@ -1,0 +1,26 @@
+# <slug> intent
+
+Intent: <one paragraph: the change and its observable outcome>
+Verify: <command that checks the intent>
+
+Assumptions:
+<!-- Optional: keep above the first '##' heading; tags are optional. -->
+- A1 [confirmed]: <decision + rationale>
+- A2 [unconfirmed] [risk=safety]: <assumption needing explicit confirmation>
+
+## Intent Additions
+<!-- Follow-ups to the same chain: add a line per addition with its verify command. -->
+- <follow-up requirement>; verify: <command>
+
+## Gate Exemptions
+<!-- A non-applicable gate is declared here with reason and scope; never skip silently.
+Example placeholder (not a declaration): - GATE-NA(<gate>): <reason + scope> -->
+
+## Deferred
+<!-- Remaining risks as open checkboxes: unchecked means not done. -->
+- [ ] D1: <known gap>; suggested follow-up: <one sentence>
+
+## Review
+<!-- An open blocker or major finding makes closing illegal. -->
+- R1 [resolved]: <finding> -> fixed in T1
+- R2 [open|minor]: <finding>

@@ -7,6 +7,34 @@ description: Release history for the harness-coding skill. Covers the v2 artifac
 
 > **发布策略**（2026-11-17 起采用批量发布制）：版本 = 发布动作，不是变更动作（1 version = N chains）。日常变更只 commit + 全量门禁，latest 滚动 Release 由 CI 自动覆盖；CHANGELOG 在发布时一次性汇总，每条变更一行，根因长叙述见 `specs/` 各链的 tasks 证据与 Review 区。
 
+## v3.0.0 — 2026-12-24
+
+Breaking rebuild of `main` from the v2.5.0 baseline into a stdlib, kernel-driven harness (C0 to C5). Old artifacts remain valid; the old channel model, adapter layer, and host config files are gone.
+
+### Added
+
+- **stdlib kernel package `scripts/hc/`**: grammar, artifacts, journal, modules, validate, flow, gates, conformance, report, skills, check. Runtime remains pure standard library; Python 3.11+ for `tomllib`.
+- **`references/flow.toml` + projection**: profiles infer shape from `signatures` (`spec.md` full, `intent.md` standard); `--flow` reports node, next, blockers, and read-only `suggest:`; `--next` reports task, verify, and open blocking count. No upfront channel question.
+- **Opt-in evidence journal**: full `spec.md` may declare `Evidence: journal`; `--run-gate` executes the registered task command and appends an 8-field JSON line to `evidence.jsonl`. Journal schema errors report per line, never crash validation, and render placeholder lines in the report.
+- **Opt-in method modules** (`Method:` in full `spec.md`): `adr` (linked five-section ADR files), `cdd` (`Contract:` file + green `gate=contract` record), `bdd` (`[scenario]` AC with Given/When/Then), `tdd` (failing test record before the first green, with `TDD-NA(<reason>)` exemption).
+- **Assumptions safety baseline**: `Assumptions:` header entries accept optional `[confirmed]` / `[unconfirmed]` and `[risk=safety]` tags; an unconfirmed safety assumption blocks closing. Always-on header validation rejects misplaced header fields, unknown `Method`, unknown `verify[<gate>]`, and unsupported headers in `intent.md`.
+- **Structure conformance**: `--conformance references/` runs 7 checks covering SKILL.md length, flow.toml and predicate keys, prompt frontmatter and required sections, section-sign count, templates, capability contract, and conditional-skill index constraints.
+- **Fixtures**: 18 new fixtures (flow, journal, runner, method modules, assumptions) alongside the unchanged old 17; total 35.
+
+### Changed
+
+- **Rewrote `references/`**: `contract.md` (capability contract + degradation + command/approval discipline), `flow.md`, `methods.md`, `conditional-skills.md` (read-only trigger index, no technique body), 9 prompt files under `prompts/`, and templates including `adr.md`.
+- **Rewrote `SKILL.md` (<=90 lines, version 3.0.0), `README.md`, and the release workflow** (adds conformance to the gates step); renamed capability contract from `capability-contract.md`.
+- **Removed the adapter layer and shipped host configs**: no `references/adapters/`, no `.claude/settings.json`, no `opencode.json`; README only provides self-configured preauthorization examples.
+- **Validation and reporting unified**: `validate.py` is the single full-validation combiner shared by `check` and `flow.close`; `derive-report.py` gets a fifth Journal Evidence section only when the spec declares the journal.
+
+### Fixed in review (R10)
+
+- Quote-aware verify command parsing, explicit empty `verify[test]:` no longer falls back, `contract` gate requires a non-empty `Contract:` header, `--run-gate` prints a relative journal path, and `--run-gate` timeouts clean up the process tree on POSIX and Windows.
+- Journal records validate 8 required fields and types; report renders invalid lines as placeholders; flow skips bad records without crashing.
+- `--next` output fixed to three lines with `open_blocking` counting only blockers and majors and `verify: none` when no command is registered.
+- Conformance uses word-boundary matching after stripping comments and code blocks, verifies `signatures` are valid profile files, and checks `PREDICATES` and prompt tables both ways.
+
 ## v2.5.0 — 2026-11-25
 
 Rule-level pass driven by a measured cache defect, not by review taste. 235 real Codex sessions that loaded this skill were replayed turn-by-turn (cc-switch `proxy_request_logs` × `~/.codex/sessions` rollout `token_count`), and one 371-turn chain showed 41.7M input at 90.95% cache hit with **58% of all uncached tokens concentrated in 25 turns**. Every one of those turns followed an approval or an abort: approvals write back to world state, which sits at the front of the prompt, so the whole prefix behind it stops hitting — the round after an approval drops from ~116k cached to 3.7k, and the 256-token gap between the two observed floor values (3,712 / 3,968) matches one approval-prefix entry. No spec chain was opened: the change target is this skill's own rules, not a host project.
