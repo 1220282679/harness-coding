@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from pathlib import Path
+import re
 
 from hc import artifacts, grammar, journal
 
@@ -26,9 +27,16 @@ def _cdd(chain: artifacts.Chain, root: Path) -> list[str]:
     if not contract:
         errs.append("cdd declared but Contract: header missing")
         return errs
-    if not (root / contract).is_file():
+    contract_path = (root / contract).resolve()
+    if Path(contract).is_absolute() or not contract_path.is_relative_to(root.resolve()):
+        errs.append(f"Contract: path escapes repository root: {contract}")
+        return errs
+    if not contract_path.is_file():
         errs.append(f"contract file missing: {contract}")
         return errs
+    contract_cmds = [grammar.verify_command(list(task.verify), "contract") for task in chain.tasks if task.checked]
+    if not any(cmd is not None and cmd.strip() for cmd in contract_cmds):
+        errs.append("cdd requires a checked task with a non-empty verify[contract]: command")
     if not chain.declares_journal:
         return errs
     records, _errors = journal.read_records(chain.evidence_path, expected_slug=chain.slug)
@@ -53,11 +61,11 @@ def _bdd(chain: artifacts.Chain, root: Path) -> list[str]:
         pos = 0
         ok = True
         for keyword in ("given", "when", "then"):
-            found = lowered.find(keyword, pos)
-            if found < 0:
+            match = re.search(rf"\b{keyword}\b", lowered[pos:])
+            if match is None:
                 ok = False
                 break
-            pos = found + len(keyword)
+            pos += match.end()
         if not ok:
             errs.append(f"{ac_id} [scenario] missing Given/When/Then")
     return errs

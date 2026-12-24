@@ -1,6 +1,6 @@
 ---
 name: harness-coding-changelog
-description: Release history for the harness-coding skill. Covers the v2 artifact-driven rewrite (SDD), the dispatch-protocol hardening, the quality-gate scenario-adaptation pass (Gate N/A, incremental gates, coverage source, characterization baseline), and the v2.5 session-discipline pass derived from measured cache-hit data.
+description: Release history for the harness-coding skill. Covers the v2 artifact-driven rewrite (SDD), the dispatch-protocol hardening, the quality-gate scenario-adaptation pass (Gate N/A, incremental gates, coverage source, characterization baseline), the v2.5 session-discipline pass derived from measured cache-hit data, and the v3.0.0 kernel-driven rebuild (flow.toml projection, opt-in evidence journal, method modules, prompts).
 ---
 
 # Changelog
@@ -43,6 +43,8 @@ Breaking rebuild of `main` from the v2.5.0 baseline into a stdlib, kernel-driven
 - **Inert examples and headers**: fenced code blocks and HTML comments are stripped before AC, task, review, requirement/intent/approach, and assumption scans; commented headers can no longer satisfy validation or hide suggestions.
 - **Strict identities and quotes**: duplicate AC, task, and header field declarations now error; apostrophes in a task description no longer swallow the following `verify:` clause.
 - **Regression coverage**: existing fixtures now exercise prose-only `Output:`/`GATE-NA`/`TDD-NA`, fenced examples, out-of-section declarations, and apostrophes; `fixtures/duplicates` covers duplicate IDs and header fields.
+- **Second scan pass (remaining items 8-19)**: standard chains now require at least one task line (`templates/intent.md` ships a row); BDD keywords use whole-word matching; `[risk=safety]` in assumption rationale is treated as prose; cdd rejects a `Contract:` path outside the repository root and requires a checked task with a non-empty `verify[contract]:` command; `--flow` prints the bound `prompt:`; conformance requires both `full` and `standard` profiles and rejects duplicate signatures. Project-level skill discovery and installer hints include `.workbuddy/skills`; `stage-execute.md` requires `Output:` whether or not the journal is declared; `flow.md` states that `--run-gate` runs in the caller's current working directory; fixture journal heads use short-sha values and release-workflow comments no longer name removed chains.
+- **Coverage for the second scan**: 15 new fixtures cover `--next` three-line output and exit codes (task, done, standard, blocked), report invalid-line placeholders, journal schema errors, direct-slug CLI validation, `--migrate --dry-run` (files unchanged), and negative conformance (`conformance-bad`); the release workflow builds twice and compares zip sha256 digests. Artifact fixture cases: 43 (plus migrate and skill sub-suites).
 
 ## v2.5.0 — 2026-11-25
 

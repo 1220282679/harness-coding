@@ -1,0 +1,5 @@
+cli
+args=specs/direct-slug-bad
+exit=1
+out=[FAIL]
+out=is checked but has no 'Output:'

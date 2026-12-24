@@ -7,11 +7,15 @@ import contextlib
 import io
 from pathlib import Path
 import re
+import shlex
 import shutil
+import subprocess
 import sys
 import tempfile
 
-from hc import artifacts, conformance, flow, gates, validate
+from hc import artifacts, conformance, flow, gates, report, validate
+
+ROOT = Path(__file__).resolve().parent.parent.parent
 
 
 def _expect_lines(path: Path) -> list[str]:
@@ -38,7 +42,7 @@ def _run_flow_fixture(case: Path) -> tuple[bool, str]:
         slug_dir = slug_dirs[0]
         proj = flow.project(slug_dir, work)
         if proj is None:
-            actual = {"profile": "none", "node": "none", "next": "none", "suggest": "none"}
+            actual = {"profile": "none", "node": "none", "next": "none", "suggest": "none", "prompt": "none"}
             err_pool = "no artifacts found (no spec.md or intent.md to project)"
             got_exit = 1
         else:
@@ -47,6 +51,7 @@ def _run_flow_fixture(case: Path) -> tuple[bool, str]:
                 "node": proj.node,
                 "next": proj.next_task,
                 "suggest": "; ".join(proj.suggestions) if proj.suggestions else "none",
+                "prompt": proj.prompt or "none",
             }
             parts = list(proj.blockers)
             if proj.summary is not None:
@@ -108,6 +113,152 @@ def _run_gate_fixture(case: Path) -> tuple[bool, str]:
         return not details, "; ".join(details)
 
 
+def _parse_kv_expect(case: Path) -> tuple[dict[str, str], list[str], list[str]]:
+    lines = _expect_lines(case / ".expect")
+    expected: dict[str, str] = {}
+    outs: list[str] = []
+    errs: list[str] = []
+    for line in lines[1:]:
+        if line.startswith("out="):
+            outs.append(line[len("out=") :])
+        elif line.startswith("err="):
+            errs.append(line[len("err=") :])
+        elif "=" in line:
+            key, val = line.split("=", 1)
+            expected[key.strip()] = val.strip()
+    return expected, outs, errs
+
+
+def _slug_dir(work: Path) -> Path | None:
+    specs = work / "specs"
+    slug_dirs = sorted(p for p in specs.iterdir() if p.is_dir()) if specs.is_dir() else []
+    return slug_dirs[0] if slug_dirs else None
+
+
+def _run_next_fixture(case: Path) -> tuple[bool, str]:
+    expected, _outs, _errs = _parse_kv_expect(case)
+    with tempfile.TemporaryDirectory() as tmp:
+        work = Path(tmp) / case.name
+        shutil.copytree(case, work)
+        slug_dir = _slug_dir(work)
+        if slug_dir is None:
+            return False, "next fixture has no specs/<slug> directory"
+        lines, got_exit = flow.next_projection(slug_dir, work)
+    details: list[str] = []
+    if len(lines) != 3:
+        details.append(f"expected exactly 3 lines, got {len(lines)}: {lines!r}")
+    actual: dict[str, str] = {}
+    for idx, key in enumerate(("task", "verify", "open_blocking")):
+        got_line = lines[idx] if idx < len(lines) else "<missing>"
+        prefix, sep, value = got_line.partition(": ")
+        if not sep or prefix != key:
+            details.append(f"line {idx + 1} is {got_line!r} (want prefix {key!r})")
+        actual[key] = value
+    for key, want in expected.items():
+        if key == "exit":
+            if got_exit != int(want):
+                details.append(f"exit={got_exit} want {want}")
+        elif key in actual and actual[key] != want:
+            details.append(f"{key}={actual[key]!r} want {want!r}")
+    return not details, "; ".join(details)
+
+
+def _run_report_fixture(case: Path) -> tuple[bool, str]:
+    expected, outs, errs = _parse_kv_expect(case)
+    with tempfile.TemporaryDirectory() as tmp:
+        work = Path(tmp) / case.name
+        shutil.copytree(case, work)
+        slug_dir = _slug_dir(work)
+        if slug_dir is None:
+            return False, "report fixture has no specs/<slug> directory"
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            got_exit = report.main([str(slug_dir)])
+        output = buf.getvalue()
+    details: list[str] = []
+    want_exit = expected.get("exit")
+    if want_exit is not None and got_exit != int(want_exit):
+        details.append(f"exit={got_exit} want {want_exit}")
+    for want in outs:
+        if want not in output:
+            details.append(f"missing output substring: {want}")
+    for want in errs:
+        if want not in output:
+            details.append(f"missing err substring: {want}")
+    return not details, "; ".join(details)
+
+
+def _snapshot(root: Path) -> dict[str, bytes]:
+    return {p.relative_to(root).as_posix(): p.read_bytes() for p in sorted(root.rglob("*")) if p.is_file()}
+
+
+def _run_cli_fixture(case: Path) -> tuple[bool, str]:
+    expected, outs, errs = _parse_kv_expect(case)
+    args = shlex.split(expected.get("args", ""))
+    if not args:
+        return False, "cli fixture missing args="
+    with tempfile.TemporaryDirectory() as tmp:
+        work = Path(tmp) / case.name
+        shutil.copytree(case, work)
+        before = _snapshot(work) if expected.get("unchanged") == "1" else None
+        script = ROOT / "scripts" / "artifact-check.py"
+        proc = subprocess.run(
+            [sys.executable, str(script), *args],
+            cwd=work,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+        )
+        changed = before is not None and _snapshot(work) != before
+    details: list[str] = []
+    want_exit = expected.get("exit")
+    if want_exit is not None and proc.returncode != int(want_exit):
+        details.append(f"exit={proc.returncode} want {want_exit}")
+    if changed:
+        details.append("files changed although unchanged=1 was expected")
+    for want in outs:
+        if want not in proc.stdout:
+            details.append(f"missing stdout substring: {want} (stdout={proc.stdout!r})")
+    combined = proc.stdout + proc.stderr
+    for want in errs:
+        if want not in combined:
+            details.append(f"missing output substring: {want} (output={combined!r})")
+    return not details, "; ".join(details)
+
+
+def _run_conformance_fixture(case: Path) -> tuple[bool, str]:
+    expected, outs, errs = _parse_kv_expect(case)
+    with tempfile.TemporaryDirectory() as tmp:
+        work = Path(tmp) / case.name
+        work.mkdir(parents=True)
+        shutil.copytree(ROOT / "references", work / "references")
+        shutil.copy2(ROOT / "SKILL.md", work / "SKILL.md")
+        overlay = case / "references"
+        if overlay.is_dir():
+            for src in sorted(overlay.rglob("*")):
+                if src.is_file():
+                    dst = work / "references" / src.relative_to(overlay)
+                    dst.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(src, dst)
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            got_exit = conformance.run(work / "references")
+        output = buf.getvalue()
+    details: list[str] = []
+    want_exit = expected.get("exit")
+    if want_exit is not None and got_exit != int(want_exit):
+        details.append(f"exit={got_exit} want {want_exit}")
+    for want in outs:
+        if want not in output:
+            details.append(f"missing output substring: {want}")
+    for want in errs:
+        if want not in output:
+            details.append(f"missing err substring: {want}")
+    return not details, "; ".join(details)
+
+
 def run_fixtures(fixdir: str) -> int:
     failures: list[str] = []
     cases = sorted(p for p in Path(fixdir).iterdir() if p.is_dir())
@@ -128,11 +279,19 @@ def run_fixtures(fixdir: str) -> int:
             print(f"[SKIP] {case.name}: migrate fixture (run via --migrate-fixtures)")
             skipped += 1
             continue
-        if kind in ("flow", "gate"):
+        if kind in ("flow", "gate", "next", "report", "cli", "conformance"):
             if kind == "flow":
                 ok, detail = _run_flow_fixture(case)
-            else:
+            elif kind == "gate":
                 ok, detail = _run_gate_fixture(case)
+            elif kind == "next":
+                ok, detail = _run_next_fixture(case)
+            elif kind == "report":
+                ok, detail = _run_report_fixture(case)
+            elif kind == "cli":
+                ok, detail = _run_cli_fixture(case)
+            else:
+                ok, detail = _run_conformance_fixture(case)
             print(f"[{'PASS' if ok else 'FAIL'}] fixture {case.name} (expect {kind}, got {kind})")
             if detail:
                 print(f"       - {detail}")

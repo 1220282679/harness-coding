@@ -1,0 +1,5 @@
+fail
+err=evidence.jsonl line 1: invalid JSON
+err=evidence.jsonl line 2: missing field 'ts'
+err=evidence.jsonl line 3: invalid exit code
+err=evidence.jsonl line 4: slug mismatch (expected journal-schema-bad)

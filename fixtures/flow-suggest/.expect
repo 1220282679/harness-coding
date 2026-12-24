@@ -4,3 +4,4 @@ next=none
 exit=1
 err=plan.md missing
 suggest=write plan.md
+prompt=references/prompts/stage-plan.md

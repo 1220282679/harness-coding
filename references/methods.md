@@ -34,7 +34,8 @@ Contract: docs/contracts/openapi.yaml
 ## cdd
 
 - Enable with `Method:` containing `cdd`.
-- Requires `Evidence: journal`. Declare `Contract: <path>` in the `spec.md` header, relative to the repository root; the file must exist. Register the contract check on a task line as `verify[contract]: <command>`.
+- Requires `Evidence: journal`. Declare `Contract: <path>` in the `spec.md` header, relative to the repository root; the path must stay inside the repository root (`Contract: path escapes repository root` otherwise) and the file must exist.
+- At least one checked task must register a non-empty contract command (`cdd requires a checked task with a non-empty verify[contract]: command` otherwise). Use `verify[contract]: <command>` on a task line.
 - Validation requires the latest journal record with `gate=contract` to have exit code 0 (`contract gate not green` otherwise). Use `--run-gate <slug_dir> <T-id> contract` to produce it; that gate also requires a non-empty `Contract:` header.
 
 ## bdd

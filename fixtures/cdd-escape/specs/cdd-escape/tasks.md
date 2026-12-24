@@ -1,0 +1,1 @@
+- [x] T1 (AC-1): run gates; verify: echo ok; verify[contract]: echo contract; Output: ok

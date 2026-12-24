@@ -40,6 +40,7 @@ REQUIRED_CAPABILITIES = (
     "web_search",
 )
 REQUIRED_TEMPLATES = ("spec.md", "plan.md", "tasks.md", "intent.md", "adr.md", "output-contract.md")
+REQUIRED_PROFILES = ("full", "standard")
 
 
 def _read(path: Path) -> str | None:
@@ -108,8 +109,12 @@ def _check_2(refs_dir: Path) -> list[str]:
         nodes_raw = {}
     profiles = cast(dict[str, Any], profiles_raw)
     nodes_table = cast(dict[str, Any], nodes_raw)
+    for required_profile in REQUIRED_PROFILES:
+        if required_profile not in profiles:
+            errs.append(f"flow.toml missing required profile: {required_profile}")
     expected_predicates: set[tuple[str, str]] = set()
     all_profile_nodes: set[str] = set()
+    signature_owner: dict[str, str] = {}
     for pname, pval in profiles.items():
         if not isinstance(pval, dict):
             errs.append(f"profiles.{pname} must be a table")
@@ -122,6 +127,14 @@ def _check_2(refs_dir: Path) -> list[str]:
             for sig in signatures:
                 if not isinstance(sig, str) or sig not in grammar.PROFILE_SIGNATURES:
                     errs.append(f"profiles.{pname} has invalid signature {sig!r}")
+                elif sig in signature_owner:
+                    owner = signature_owner[sig]
+                    if owner == pname:
+                        errs.append(f"profiles.{pname}.signatures duplicates {sig!r}")
+                    else:
+                        errs.append(f"signature {sig!r} declared in multiple profiles: {owner}, {pname}")
+                else:
+                    signature_owner[sig] = pname
         pnodes = pdata.get("nodes")
         if not isinstance(pnodes, list) or not pnodes:
             errs.append(f"profiles.{pname}.nodes must be a non-empty array")

@@ -1,0 +1,5 @@
+report
+exit=0
+out=## Journal Evidence
+out=- T1 test exit=0
+out=- (invalid record: line 1)

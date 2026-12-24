@@ -25,7 +25,7 @@ LEVELS: tuple[str, ...] = ("blocker", "major", "minor")
 PROFILE_SIGNATURES: tuple[str, ...] = ("spec.md", "intent.md")
 HEAD_FIELDS: tuple[str, ...] = ("Method", "Evidence", "Contract", "Assumptions")
 
-ASSUMPTION_LINE_RE = re.compile(r"^\s*-\s*A\d+\s*(?:\[(confirmed|unconfirmed)\]\s*(?:\[risk=safety\])?)?\s*:\s*(.+)$")
+ASSUMPTION_LINE_RE = re.compile(r"^\s*-\s*A\d+\s*(?:\[(confirmed|unconfirmed)\]\s*(\[risk=safety\])?)?\s*:\s*(.+)$")
 HEADER_FIELD_RE = re.compile(r"^(Method|Evidence|Contract)\s*:\s*(.*)$")
 HEADER_FIELD_ANY_RE = re.compile(r"^(Method|Evidence|Contract|Assumptions)\s*:")
 
@@ -168,10 +168,10 @@ def parse_assumption(line: str) -> tuple[str | None, bool, str] | None:
     if not m:
         return None
     status = m.group(1)
-    risk = "[risk=safety]" in line
+    risk = m.group(2) == "[risk=safety]"
     if risk and status != "unconfirmed":
         return None
-    return (status, risk, m.group(2))
+    return (status, risk, m.group(3))
 
 
 def parse_methods(value: str) -> tuple[list[str], list[str]]:

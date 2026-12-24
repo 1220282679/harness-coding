@@ -3,6 +3,8 @@
 Intent: add parameter validation to the register endpoint (email format / password length)
 Verify: python -m pytest tests/test_register.py -q
 
+- [ ] T1 (AC-1): add parameter validation to the register endpoint; verify: python -m pytest tests/test_register.py -q
+
 ## Intent Additions
 - password-strength hint copy completion; verify: python -m pytest tests/test_register.py -q -k hint
 

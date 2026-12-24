@@ -28,6 +28,7 @@ PROJECT_ROOTS = [
     ".claude/skills",
     ".codex/skills",
     ".opencode/skills",
+    ".workbuddy/skills",
 ]
 
 FIXTURE_QUERY = "validation demo"

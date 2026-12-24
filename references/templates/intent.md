@@ -3,6 +3,9 @@
 Intent: <one paragraph: the change and its observable outcome>
 Verify: <command that checks the intent>
 
+<!-- Task lines: at least one is required; check off with Output: evidence. -->
+- [ ] T1 (AC-1): <description>; verify: <command>
+
 Assumptions:
 <!-- Optional: keep above the first '##' heading; tags are optional. -->
 - A1 [confirmed]: <decision + rationale>

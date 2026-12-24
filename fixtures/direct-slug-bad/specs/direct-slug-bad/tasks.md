@@ -1,0 +1,1 @@
+- [x] T1 (AC-1): checked without output; verify: echo ok

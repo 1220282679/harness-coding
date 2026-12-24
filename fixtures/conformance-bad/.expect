@@ -1,0 +1,6 @@
+conformance
+exit=1
+err=flow.toml missing required profile: standard
+err=signature 'spec.md' declared in multiple profiles: full, extra
+err=PREDICATES missing keys: [('extra', 'close')]
+err=nodes.draft.prompt target does not exist: prompts/missing.md

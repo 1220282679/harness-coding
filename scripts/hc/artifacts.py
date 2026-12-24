@@ -341,6 +341,8 @@ def baseline_errors(chain: Chain) -> list[str]:
                 errs.append(f"{w}/intent.md: missing '{field_name}' line")
         where = f"{w}/intent.md"
         errs.extend(_task_errors(chain, where))
+        if not chain.tasks:
+            errs.append(f"{where}: no task lines found")
         errs.extend(_review_errors(chain.intent_text, where))
         errs.extend(
             _gate_exemption_errors(

@@ -3,3 +3,4 @@ node=execute
 next=T2
 exit=0
 suggest=none
+prompt=references/prompts/stage-execute.md

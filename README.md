@@ -18,7 +18,7 @@ Build the slim bundle or copy the runtime surface (`SKILL.md`, `references/`, `s
 python scripts/build-dist.py          # writes dist/harness-coding/ and a reproducible zip
 ```
 
-Supported install locations are host-specific, for example `.claude/skills/` or `~/.claude/skills/` for Claude Code, `.opencode/skills/` or `~/.config/opencode/skills/` for opencode, and `.codex/skills/` or `~/.codex/skills/` for Codex. Copy or link the generated `dist/harness-coding/` directory there.
+Supported install locations are host-specific, for example `.claude/skills/` or `~/.claude/skills/` for Claude Code, `.opencode/skills/` or `~/.config/opencode/skills/` for opencode, `.codex/skills/` or `~/.codex/skills/` for Codex, and `.workbuddy/skills/` or `~/.workbuddy/skills/` for WorkBuddy. Copy or link the generated `dist/harness-coding/` directory there.
 
 ## Host preauthorization examples
 
@@ -74,7 +74,7 @@ python scripts/find-skill.py "<query>"                # probe conditional skill 
 ## Artifacts and concepts
 
 - **No artifacts**: the default for questions, small obvious edits, and reviews whose verdict is the deliverable.
-- **Standard shape**: `specs/<slug>/intent.md` with `Intent:`, `Verify:`, task lines, and `## Review`.
+- **Standard shape**: `specs/<slug>/intent.md` with `Intent:`, `Verify:`, at least one task line, and `## Review`.
 - **Full shape**: `specs/<slug>/spec.md`, `plan.md`, and `tasks.md`; optional header fields (`Method:`, `Evidence:`, `Contract:`, `Assumptions:`) stay above the first `##`.
 - Prompts live in `references/prompts/`; templates live in `references/templates/`; method details live in `references/methods.md`; flow details and journal semantics live in `references/flow.md`.
 - `Assumptions:` entries may be tagged `[confirmed]` or `[unconfirmed] [risk=safety]`; an unconfirmed safety assumption blocks closing.

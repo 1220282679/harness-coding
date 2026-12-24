@@ -30,10 +30,12 @@ Default to no artifacts for questions, tiny obvious edits, and reviews whose ver
 profile: full
 node: execute
 next: T2
+prompt: references/prompts/stage-execute.md
 blockers: none
 suggest: none
 ```
 
+- `prompt:` is the prompt bound to the current node in `flow.toml`, relative to the repository root (or `none`).
 - `node:` is the current or first blocked node.
 - When a node is blocked, `blockers:` is a header line followed by `- <reason>` lines; `next` is `none` and the exit code is 1.
 - A `close` failure lists every validation error and appends `validation failed: <n> error(s)`.
@@ -59,6 +61,7 @@ Tasks are lines such as:
 ```
 
 - Every task must reference at least one known AC, and every AC must be covered by a task.
+- Both shapes require at least one task line (`no task lines found` otherwise).
 - A checked task must carry `Output:` evidence. Evidence is pasted command output, never memory.
 - `verify[<gate>]:` registers a gate-specific command for `lint`, `format`, `type`, `test`, or `contract`. A flat `verify:` registers the `test` gate. An explicit empty `verify[test]:` counts as registered with no command and never falls back.
 - `GATE-NA(<gate>)` may exempt `lint`, `format`, `type`, or `test`, never `contract`. Declare every exemption under `## Gate Exemptions` with a reason and scope; validation checks that use and declaration pair. A non-applicable gate is never silently skipped.
@@ -76,7 +79,7 @@ python scripts/artifact-check.py --run-gate specs/<slug> T2 test
 
 Preconditions: full shape, `Evidence: journal`, and a registered non-empty command for the requested gate; the `contract` gate also requires a non-empty `Contract:` header. Failures here exit 2 without running anything or writing a record.
 
-The runner executes the registered command in the repository root, merges stdout and stderr, decodes UTF-8 with replacement, hashes the output, and appends one JSON object per line to `specs/<slug>/evidence.jsonl`:
+The runner executes the registered command in the caller's current working directory (run it from the repository root; fixture harnesses pass an explicit root to redirect into a temp copy), merges stdout and stderr, decodes UTF-8 with replacement, hashes the output, and appends one JSON object per line to `specs/<slug>/evidence.jsonl`:
 
 ```json
 {"ts":"2026-12-24T06:10:03Z","slug":"v3-kernel","task":"T2","gate":"test","cmd":"python -c \"import sys; print('ok')\"","exit":0,"out_sha":"<64 lowercase hex>","head":"a1b2c3d"}

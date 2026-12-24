@@ -1,0 +1,1 @@
+- [x] T1 (AC-1): implement; verify: echo ok; Output: ok

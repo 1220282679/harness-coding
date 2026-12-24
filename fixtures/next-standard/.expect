@@ -1,0 +1,5 @@
+next
+task=T1 (AC-1)
+verify=echo standard
+open_blocking=0
+exit=0

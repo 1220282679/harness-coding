@@ -1,3 +1,3 @@
-{"ts":"2026-12-24T06:10:01Z","slug":"tdd-ok","task":"T1","gate":"test","cmd":"pytest tests/test_feature.py -q","exit":1,"out_sha":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","head":"abc1234"}
-{"ts":"2026-12-24T06:10:02Z","slug":"tdd-ok","task":"T1","gate":"test","cmd":"pytest tests/test_feature.py -q","exit":0,"out_sha":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","head":"abc1234"}
-{"ts":"2026-12-24T06:10:03Z","slug":"tdd-ok","task":"T2","gate":"test","cmd":"pytest tests/test_docs.py -q","exit":0,"out_sha":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","head":"abc1234"}
+{"ts":"2026-12-24T06:10:01Z","slug":"tdd-ok","task":"T1","gate":"test","cmd":"pytest tests/test_feature.py -q","exit":1,"out_sha":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","head":"82f8782"}
+{"ts":"2026-12-24T06:10:02Z","slug":"tdd-ok","task":"T1","gate":"test","cmd":"pytest tests/test_feature.py -q","exit":0,"out_sha":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","head":"82f8782"}
+{"ts":"2026-12-24T06:10:03Z","slug":"tdd-ok","task":"T2","gate":"test","cmd":"pytest tests/test_docs.py -q","exit":0,"out_sha":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","head":"82f8782"}

@@ -1,0 +1,2 @@
+fail
+err=cdd requires a checked task with a non-empty verify[contract]: command

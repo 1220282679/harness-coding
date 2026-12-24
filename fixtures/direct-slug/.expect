@@ -1,0 +1,5 @@
+cli
+args=specs/direct-slug
+exit=0
+out=[PASS]
+out=PASS

@@ -72,6 +72,7 @@ INSTALL_HINTS = (
     ("Claude Code", "<project>/.claude/skills/  or  ~/.claude/skills/"),
     ("opencode", "<project>/.opencode/skills/  or  ~/.config/opencode/skills/"),
     ("Codex", "<project>/.codex/skills/  or  ~/.codex/skills/"),
+    ("WorkBuddy", "<project>/.workbuddy/skills/  or  ~/.workbuddy/skills/"),
 )
 
 

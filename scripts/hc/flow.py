@@ -37,6 +37,7 @@ class Projection:
     suggestions: list[str]
     exit_code: int
     summary: str | None = None
+    prompt: str | None = None
 
 
 Predicate = Callable[[artifacts.Chain, Path], list[str]]
@@ -193,6 +194,8 @@ def project(slug_dir: Path, root: Path, config: FlowConfig | None = None) -> Pro
     else:
         current = profile.nodes[-1]
     exit_code = 1 if blockers else 0
+    prompt_path = cfg.prompts.get(current, "")
+    prompt = f"references/{prompt_path}" if prompt_path else None
     return Projection(
         profile=profile_name,
         node=current,
@@ -201,11 +204,13 @@ def project(slug_dir: Path, root: Path, config: FlowConfig | None = None) -> Pro
         suggestions=suggestions(chain),
         exit_code=exit_code,
         summary=summary,
+        prompt=prompt,
     )
 
 
 def render_flow(proj: Projection) -> str:
     lines = [f"profile: {proj.profile}", f"node: {proj.node}", f"next: {proj.next_task}"]
+    lines.append(f"prompt: {proj.prompt or 'none'}")
     if proj.blockers:
         lines.append("blockers:")
         for blocker in proj.blockers:

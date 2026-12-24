@@ -1,6 +1,6 @@
 name: release
 
-# Two release lanes (dist-packaging AC-9), same gates, no skips:
+# Two release lanes, same gates, no skips:
 #
 #   v* tag push  -> immutable versioned GitHub Release with the default
 #                   reproducible zip (harness-coding-v<version>.zip, the
@@ -19,7 +19,7 @@ name: release
 # --strict, pinned versions), then the self-verifying reproducible build
 # (build-dist.py). A rolling build is never referenced as a version.
 
-# Actions are pinned to commit SHAs (scan-fixes Deferred D1, discharged v2.3.4).
+# Actions are pinned to commit SHAs for supply-chain hardening.
 # SHAs verified 2026-11-17 via `git ls-remote` against each action's official
 # repository (TLS): checkout v4.4.0 = 11d5960a326750d5838078e36cf38b85af677262,
 # setup-python v5.6.0 = a26af69be951a213d495a4c3e4e4022e16d87065,
@@ -63,10 +63,22 @@ jobs:
 
       - name: Build bundle (self-verifying, reproducible zip) -- both lanes
         run: |
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
-            python scripts/build-dist.py
-          else
-            python scripts/build-dist.py --zip-stem "harness-coding-main-${GITHUB_SHA::7}"
+          build() {
+            if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+              python scripts/build-dist.py
+            else
+              python scripts/build-dist.py --zip-stem "harness-coding-main-${GITHUB_SHA::7}"
+            fi
+          }
+          build
+          first=$(sha256sum dist/*.zip)
+          build
+          second=$(sha256sum dist/*.zip)
+          echo "first build:  $first"
+          echo "second build: $second"
+          if [[ "$first" != "$second" ]]; then
+            echo "error: build-dist output is not reproducible across consecutive builds" >&2
+            exit 1
           fi
 
       - name: Attach zip to the tag's immutable GitHub Release (v* lane)

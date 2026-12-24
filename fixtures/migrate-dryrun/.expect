@@ -1,0 +1,6 @@
+cli
+args=--migrate specs --dry-run
+exit=0
+out=DRY RUN: 1 action(s), no files written
+out=GATE-NA(format)
+unchanged=1
