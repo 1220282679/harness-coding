@@ -1,0 +1,6 @@
+report
+exit=0
+out=## Requirement
+out=- full requirement wins over intent.md
+out=- (no task entries)
+out=- none

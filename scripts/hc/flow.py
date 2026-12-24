@@ -6,7 +6,6 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-import re
 import tomllib
 from typing import Any, cast
 
@@ -99,10 +98,7 @@ def infer_profile(config: FlowConfig, slug_dir: Path) -> str | None:
 
 def _full_draft(chain: artifacts.Chain, root: Path) -> list[str]:
     _ = root
-    errs: list[str] = []
-    spec = grammar.strip_code_and_comments(chain.spec_text)
-    if not re.search(r"^Requirement:", spec, re.M):
-        errs.append("spec.md missing Requirement:")
+    errs = artifacts.required_field_errors(chain.spec_text, "Requirement", "spec.md")
     errs.extend(artifacts.draft_errors(chain))
     return errs
 
@@ -115,7 +111,7 @@ def _full_plan(chain: artifacts.Chain, root: Path) -> list[str]:
         if chain.tasks:
             return ["plan.md missing before execute"]
         return ["plan.md missing"]
-    errs: list[str] = []
+    errs = artifacts.required_field_errors(chain.plan_text, "Approach", "plan.md")
     if not tasks_exists:
         errs.append("tasks.md missing")
     elif not chain.tasks:
@@ -135,12 +131,8 @@ def _full_execute(chain: artifacts.Chain, root: Path) -> list[str]:
 
 def _standard_draft(chain: artifacts.Chain, root: Path) -> list[str]:
     _ = root
-    errs: list[str] = []
-    intent = grammar.strip_code_and_comments(chain.intent_text)
-    if not re.search(r"^Intent:", intent, re.M):
-        errs.append("intent.md missing Intent:")
-    if not re.search(r"^Verify:", intent, re.M):
-        errs.append("intent.md missing Verify:")
+    errs = artifacts.required_field_errors(chain.intent_text, "Intent", "intent.md")
+    errs.extend(artifacts.required_field_errors(chain.intent_text, "Verify", "intent.md"))
     errs.extend(artifacts.field_errors(chain))
     return errs
 

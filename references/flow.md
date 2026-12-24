@@ -37,10 +37,10 @@ suggest: none
 
 - `prompt:` is the prompt bound to the current node in `flow.toml`, relative to the repository root (or `none`).
 - `node:` is the current or first blocked node.
-- Draft checks always-on header/field validity (unknown `Method`, duplicate or misplaced header fields, malformed assumptions, duplicate assumption ids) and the `## Acceptance Criteria` section; execute checks malformed or duplicate tasks, missing `Output:`, AC closure, and `GATE-NA` pairings before advancing.
+- Draft checks always-on header/field validity (non-empty `Requirement:`/`Intent:`/`Verify:`, unknown `Method`, duplicate or misplaced header fields, malformed assumptions, duplicate assumption ids) and the `## Acceptance Criteria` section; the plan node requires `plan.md` with a non-empty `Approach:` and `tasks.md` with task lines; execute checks malformed or duplicate task lines, missing `Output:`, AC closure, and `GATE-NA` pairings before advancing.
 - When a node is blocked, `blockers:` is a header line followed by `- <reason>` lines; `next` is `none` and the exit code is 1.
 - A `close` failure lists every validation error and appends `validation failed: <n> error(s)`.
-- `suggest:` is a read-only list joined by `; ` and is always the last line. It never changes the exit code; ignore it when it does not help. Current hints cover a missing `plan.md`, missing `tasks.md`, task file without task lines, missing `Approach:`, and an unconfirmed safety assumption.
+- `suggest:` is a read-only list joined by `; ` and is always the last line. It never changes the exit code; ignore it when it does not help. Current hints cover a missing `plan.md`, missing `tasks.md`, task file without task lines, missing or empty `Approach:`, and an unconfirmed safety assumption; a missing or empty `Approach:` also blocks the plan node and close.
 
 `python scripts/artifact-check.py --next specs/<slug>` answers "what can be done next?" with exactly three lines:
 
@@ -61,7 +61,8 @@ Tasks are lines such as:
 - [x] T2 (AC-1): <description>; verify[test]: <command>; Output: <excerpt>
 ```
 
-- A task line carries an `(AC-n)` reference (required syntax in both shapes). In full shape each reference must name an AC declared under `## Acceptance Criteria`, and every AC must be covered by at least one task. In standard shape no AC list is declared, so the label is free-form and AC closure is not checked.
+- A task line carries an `(AC-n)` reference (required syntax in both shapes). In full shape each reference must name an AC declared under `## Acceptance Criteria`, and every AC must be covered by at least one task. In standard shape no AC list is declared, so the label is free-form and AC closure is not checked. A task-like line missing that reference (for example `- [x] T2: ...`) is a validation error, never silently skipped.
+- Task checkboxes accept `[x]` or `[X]` as checked; a checked uppercase task also requires `Output:` evidence.
 - In full shape, acceptance criteria are collected only from the `## Acceptance Criteria` section; a missing section (or ACs placed only in another section) is a validation error.
 - Both shapes require at least one task line (`no task lines found` otherwise).
 - A checked task must carry `Output:` evidence. Evidence is pasted command output, never memory.
@@ -118,9 +119,9 @@ Review entries live under `## Review`:
 - R3 [open|minor]: <finding>
 ```
 
-An `open` `blocker` or `major` finding makes closing illegal; `minor` is recorded without blocking. Unknown status or a missing level is a validation error.
+An `open` `blocker` or `major` finding makes closing illegal; `minor` is recorded without blocking. Unknown status or a missing level is a validation error, and a review-like line without bracketed status (for example `- R2: ...`) is a malformed-review error instead of being skipped.
 
-Before closing, run `python scripts/artifact-check.py specs/` and re-run the full gate set for any code change. Validate covers the baseline artifact rules, the journal evidence rules when declared, ADR link files, and opt-in method modules. Then derive the reply from artifacts plus the diff using `references/templates/output-contract.md`. No report file is written; `python scripts/derive-report.py specs/<slug>` prints the traceable view to stdout on demand.
+Before closing, run `python scripts/artifact-check.py specs/` and re-run the full gate set for any code change. Validate covers the baseline artifact rules, the journal evidence rules when declared, ADR link files, and opt-in method modules. Then derive the reply from artifacts plus the diff using `references/templates/output-contract.md`. No report file is written; `python scripts/derive-report.py specs/<slug>` prints the traceable view to stdout on demand, using the same `spec.md`-over-`intent.md` precedence as validation.
 
 ## Continuation and naming
 

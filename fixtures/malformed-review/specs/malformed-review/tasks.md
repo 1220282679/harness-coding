@@ -1,0 +1,4 @@
+- [ ] T1 (AC-1): pending work; verify: echo ok
+
+## Review
+- R2: missing bracket status

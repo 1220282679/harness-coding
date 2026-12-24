@@ -44,12 +44,14 @@ is a no-op today). All allowlisted files are text (md/py/LICENSE); no
 binary enters the bundle.
 
 Safety: only <out>/harness-coding/ is ever cleaned, and --out must
-resolve inside the repo (and not be the repo root), so a misdirected
---out cannot destroy source. The build verifies itself: every copied
-file is compared against its normalized source and the bundle tree is
-checked for missing/extra files (and for any CRLF that survived) before
-the zip is written. Zip entries use forward slashes and a fixed
-timestamp -- builds of the same content are reproducible byte-for-byte.
+resolve inside the repo, be a directory (or absent), and sit outside the
+source directories references/ and scripts/ (and not be the repo root),
+so a misdirected --out cannot destroy source or pollute the allowlist.
+The build verifies itself: every copied file is compared against its
+normalized source and the bundle tree is checked for missing/extra files
+(and for any CRLF that survived) before the zip is written. Zip entries
+use forward slashes and a fixed timestamp -- builds of the same content
+are reproducible byte-for-byte.
 
 Pure standard library; zero third-party dependencies.
 Exit codes: 0 = built and verified, 1 = any failure.
@@ -83,7 +85,15 @@ def fail(msg: str) -> None:
 
 
 def read_version() -> str | None:
-    text = (REPO / "SKILL.md").read_text(encoding="utf-8")
+    path = REPO / "SKILL.md"
+    if not path.is_file():
+        fail("required file missing: SKILL.md")
+        return None
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError as exc:
+        fail(f"cannot read SKILL.md: {exc}")
+        return None
     m = VERSION_RE.search(text)
     if not m:
         fail("no 'version:' field in SKILL.md frontmatter")
@@ -131,13 +141,20 @@ def collect_sources() -> list[tuple[Path, Path]] | None:
 
 
 def resolve_out_dir(out_arg: str) -> Path | None:
-    """Anchor --out inside the repo; refuse the repo root itself."""
+    """Anchor --out inside the repo; refuse source dirs and non-directories."""
     out_dir = Path(out_arg)
     if not out_dir.is_absolute():
         out_dir = REPO / out_dir
     out_dir = out_dir.resolve()
     if out_dir == REPO or REPO not in out_dir.parents:
         fail(f"--out must be a directory inside the repo (got '{out_arg}')")
+        return None
+    for source_dir in ("references", "scripts"):
+        if out_dir.is_relative_to((REPO / source_dir).resolve()):
+            fail(f"--out must not be inside {source_dir}/ (got '{out_arg}')")
+            return None
+    if out_dir.exists() and not out_dir.is_dir():
+        fail(f"--out must be a directory (got existing file: '{out_arg}')")
         return None
     return out_dir
 

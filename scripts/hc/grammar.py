@@ -11,9 +11,10 @@ import re
 
 SLUG_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 AC_RE = re.compile(r"^\s*-\s*(AC-\d+)(?:\s*\[([^\]]+)\])?\s*:\s*(.*)$", re.M)
-TASK_RE = re.compile(r"^\s*-\s*\[([ x])\]\s*(T\d+)\s*\(([^)]*)\)\s*:(.*)$")
-TASK_LIKE_RE = re.compile(r"^\s*-\s*\[[ x]\]\s*T\d+")
+TASK_RE = re.compile(r"^\s*-\s*\[([ xX])\]\s*(T\d+)\s*\(([^)]*)\)\s*:(.*)$")
+TASK_LIKE_RE = re.compile(r"^\s*-\s*\[[ xX]\]\s*T\d+")
 REVIEW_RE = re.compile(r"^\s*-\s*(R\d+)\s*\[([^\]]+)\]\s*:?(\s*.*)$")
+REVIEW_LIKE_RE = re.compile(r"^\s*-\s*R\d+\b")
 GATE_NA_RE = re.compile(r"GATE-NA\((\w+)\)")
 TDD_NA_RE = re.compile(r"TDD-NA\(\s*([^)]*)\)")
 ADR_LINK_RE = re.compile(r"→\s*(docs/adr/[^\s)]+?\.md)")
@@ -317,9 +318,13 @@ def is_task_like(line: str) -> bool:
     return bool(TASK_LIKE_RE.match(line))
 
 
+def is_review_like(line: str) -> bool:
+    return bool(REVIEW_LIKE_RE.match(line))
+
+
 def field(text: str, name: str) -> str:
     clean = strip_code_and_comments(text)
-    m = re.search(rf"^{re.escape(name)}:\s*(.+)$", clean, re.M)
+    m = re.search(rf"^{re.escape(name)}:[ \t]*(.*)$", clean, re.M)
     return m.group(1).strip() if m else ""
 
 

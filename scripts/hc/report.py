@@ -9,7 +9,7 @@ import re
 import subprocess
 import sys
 
-from hc import grammar, journal
+from hc import artifacts, grammar, journal
 
 BASE_CANDIDATES = ("origin/main", "origin/master", "main", "master")
 
@@ -23,15 +23,6 @@ def pick_base() -> str | None:
         if git("rev-parse", "--verify", "--quiet", ref).returncode == 0:
             return ref
     return None
-
-
-def read(path: Path) -> str:
-    if not path.exists():
-        return ""
-    try:
-        return path.read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return ""
 
 
 def _render_journal(d: Path, spec_text: str) -> list[str]:
@@ -66,15 +57,19 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: task directory not found: {d}", file=sys.stderr)
         return 1
 
-    spec = read(d / "spec.md")
-    intent = read(d / "intent.md")
-    tasks_path = d / "tasks.md"
-    using_intent = not tasks_path.exists()
-    tasks = read(tasks_path) or intent
+    chain = artifacts.load_chain(d)
+    if chain is None:
+        spec = intent = tasks = ""
+        using_intent = False
+    else:
+        spec = chain.spec_text
+        intent = chain.intent_text
+        tasks = chain.tasks_text
+        using_intent = chain.profile == "standard"
 
     print(f"# Traceable view: {d.name}")
     print("\n## Requirement")
-    req = grammar.field(spec, "Requirement") or grammar.field(intent, "Intent")
+    req = grammar.field(intent, "Intent") if using_intent else grammar.field(spec, "Requirement")
     print(f"- {req or '(not found)'}")
 
     print("\n## Change List")

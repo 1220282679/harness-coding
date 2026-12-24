@@ -1,0 +1,8 @@
+flow
+profile=full
+node=plan
+next=none
+exit=1
+err=missing 'Approach:' line
+suggest=write plan approach
+prompt=references/prompts/stage-plan.md

@@ -134,7 +134,7 @@ def load_chain(slug_dir: Path) -> Chain | None:
         chain.tasks.append(
             Task(
                 tid=tid,
-                checked=checked_raw == "x",
+                checked=checked_raw.lower() == "x",
                 ac_refs=tuple(re.findall(r"AC-\d+", refs)),
                 tail=tail,
                 verify=tuple(grammar.parse_verify_clauses(tail)),
@@ -179,8 +179,17 @@ def open_blocking_items(chain: Chain) -> list[tuple[str, str]]:
 
 
 def has_approach(chain: Chain) -> bool:
-    clean = grammar.strip_code_and_comments(chain.plan_text)
-    return bool(re.search(r"^Approach\s*:", clean, re.M))
+    return bool(grammar.field(chain.plan_text, "Approach"))
+
+
+def required_field_errors(text: str, name: str, where: str) -> list[str]:
+    """Require an active 'Name:' line with a non-empty value."""
+    if grammar.field(text, name):
+        return []
+    clean = grammar.strip_code_and_comments(text)
+    if re.search(rf"^{re.escape(name)}:", clean, re.M):
+        return [f"{where}: empty '{name}:' value"]
+    return [f"{where}: missing '{name}:' line"]
 
 
 def _review_errors(review_text: str, where: str) -> list[str]:
@@ -189,6 +198,10 @@ def _review_errors(review_text: str, where: str) -> list[str]:
     for line in body.splitlines():
         m = grammar.REVIEW_RE.match(line)
         if not m:
+            if grammar.is_review_like(line):
+                errs.append(
+                    f"{where}: malformed review line (expected '- R<n> [open|<level>]' or '[resolved]'): {line.strip()}"
+                )
             continue
         rid, tag, _tail = m.groups()
         parts = [p.strip().lower() for p in tag.split("|")]
@@ -393,14 +406,14 @@ def baseline_errors(chain: Chain) -> list[str]:
     errs: list[str] = []
     w = chain.slug_dir.as_posix()
     if chain.profile == "full":
-        spec = grammar.strip_code_and_comments(chain.spec_text)
-        if not re.search(r"^Requirement:", spec, re.M):
-            errs.append(f"{w}/spec.md: missing 'Requirement:' line")
+        errs.extend(required_field_errors(chain.spec_text, "Requirement", f"{w}/spec.md"))
         errs.extend(_acceptance_section_errors(chain))
         names = {p.name for p in chain.slug_dir.iterdir() if p.is_file()}
         for required in ("plan.md", "tasks.md"):
             if required not in names:
                 errs.append(f"{w}: full profile requires {required}")
+        if "plan.md" in names:
+            errs.extend(required_field_errors(chain.plan_text, "Approach", f"{w}/plan.md"))
         if "tasks.md" in names:
             where = f"{w}/tasks.md"
             errs.extend(task_errors(chain, where))
@@ -409,11 +422,9 @@ def baseline_errors(chain: Chain) -> list[str]:
             errs.extend(_review_errors(chain.tasks_text, where))
             errs.extend(gate_exemption_errors(chain))
     else:
-        intent = grammar.strip_code_and_comments(chain.intent_text)
-        for field_name in ("Intent:", "Verify:"):
-            if not re.search(rf"^{field_name}", intent, re.M):
-                errs.append(f"{w}/intent.md: missing '{field_name}' line")
         where = f"{w}/intent.md"
+        errs.extend(required_field_errors(chain.intent_text, "Intent", where))
+        errs.extend(required_field_errors(chain.intent_text, "Verify", where))
         errs.extend(task_errors(chain, where))
         if not chain.tasks:
             errs.append(f"{where}: no task lines found")
