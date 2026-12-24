@@ -1,0 +1,5 @@
+gate
+task=T2
+gate=test
+exit=0
+records=1

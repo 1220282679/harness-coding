@@ -1,0 +1,5 @@
+gate
+task=T1
+gate=lint
+exit=2
+records=0

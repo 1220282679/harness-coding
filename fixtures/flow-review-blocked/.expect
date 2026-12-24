@@ -1,0 +1,5 @@
+flow
+node=review
+next=none
+exit=1
+err=closing is illegal

@@ -1,0 +1,6 @@
+flow
+node=plan
+next=none
+exit=1
+err=plan.md missing before execute
+suggest=write plan.md
