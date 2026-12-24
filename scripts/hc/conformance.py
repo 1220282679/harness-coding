@@ -139,10 +139,14 @@ def _check_2(refs_dir: Path) -> list[str]:
         if not isinstance(pnodes, list) or not pnodes:
             errs.append(f"profiles.{pname}.nodes must be a non-empty array")
             continue
+        seen_nodes: set[str] = set()
         for node in pnodes:
             if not isinstance(node, str):
                 errs.append(f"profiles.{pname}.nodes contains non-string {node!r}")
                 continue
+            if node in seen_nodes:
+                errs.append(f"profiles.{pname}.nodes duplicates {node!r}")
+            seen_nodes.add(node)
             all_profile_nodes.add(node)
             expected_predicates.add((pname, node))
             if node not in nodes_table:

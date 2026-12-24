@@ -256,6 +256,8 @@ def task_errors(chain: Chain, where: str) -> list[str]:
         errs.append(f"{where}: duplicate task id {tid}")
     covered: set[str] = set()
     for task in chain.tasks:
+        if not grammar.task_description(task.tail):
+            errs.append(f"{where}: {task.tid} has no description")
         if not task.ac_refs:
             errs.append(f"{where}: {task.tid} references no AC")
         for ac in task.ac_refs:
@@ -297,6 +299,9 @@ def _acceptance_section_errors(chain: Chain) -> list[str]:
     errs: list[str] = []
     if not chain.spec_acs:
         errs.append(f"{w}/spec.md: no acceptance criteria (AC-n) found")
+    for ac_id, body in chain.spec_acs.items():
+        if not body.strip():
+            errs.append(f"{w}/spec.md: acceptance criterion {ac_id} has no description")
     for ac_id in chain.spec_ac_duplicates:
         errs.append(f"{w}/spec.md: duplicate acceptance criterion {ac_id}")
     return errs

@@ -6,5 +6,5 @@
 __pycache__/
 *.py[cod]
 
-# Distribution bundle (slim install copy: SKILL.md + references/ + scripts/ + LICENSE)
+# Distribution bundle (slim install copy: SKILL.md + LICENSE + references/ + runtime entrypoints + scripts/hc/)
 dist/

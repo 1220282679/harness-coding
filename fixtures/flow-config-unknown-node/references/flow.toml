@@ -1,0 +1,11 @@
+schema = 2
+
+[profiles.full]
+signatures = ["spec.md"]
+nodes = ["draft", "mystery"]
+
+[nodes.draft]
+prompt = "prompts/stage-spec.md"
+
+[nodes.mystery]
+prompt = "prompts/stage-plan.md"

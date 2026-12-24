@@ -97,7 +97,9 @@ def _tdd(chain: artifacts.Chain, root: Path) -> list[str]:
             if rec.exit_code == 0:
                 first_green = idx
                 break
-        if first_green is None or not any(r.exit_code != 0 for r in task_records[:first_green]):
+        if first_green is None:
+            errs.append(f"tdd {task.tid} has no green test record")
+        elif not any(r.exit_code != 0 for r in task_records[:first_green]):
             errs.append(f"tdd {task.tid} has no failing test record before green")
     return errs
 

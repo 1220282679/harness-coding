@@ -12,7 +12,7 @@ A harness-agnostic coding methodology skill: infer the artifact shape from the f
 
 ## Install
 
-Build the slim bundle or copy the runtime surface (`SKILL.md`, `references/`, `scripts/`, `LICENSE`) into your host skill directory:
+Build the slim bundle with `build-dist.py` and copy or link the generated `dist/harness-coding/` directory into your host skill directory (the bundle allowlist is `SKILL.md`, `LICENSE`, `references/**`, the three runtime entrypoints under `scripts/`, and `scripts/hc/**/*.py`; dev tooling such as `build-dist.py` is not included):
 
 ```bash
 python scripts/build-dist.py          # writes dist/harness-coding/ and a reproducible zip

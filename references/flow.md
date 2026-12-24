@@ -37,7 +37,8 @@ suggest: none
 
 - `prompt:` is the prompt bound to the current node in `flow.toml`, relative to the repository root (or `none`).
 - `node:` is the current or first blocked node.
-- Draft checks always-on header/field validity (non-empty `Requirement:`/`Intent:`/`Verify:`, unknown `Method`, duplicate or misplaced header fields, malformed assumptions, duplicate assumption ids) and the `## Acceptance Criteria` section; the plan node requires `plan.md` with a non-empty `Approach:` and `tasks.md` with task lines; execute checks malformed or duplicate task lines, missing `Output:`, AC closure, and `GATE-NA` pairings before advancing.
+- A malformed `flow.toml` (schema not 2, empty or non-string `signatures`/`nodes`, or a profile node without a predicate) fails with a clean configuration error and exit code 1 instead of a traceback.
+- Draft checks always-on header/field validity (non-empty `Requirement:`/`Intent:`/`Verify:`, unknown `Method`, duplicate or misplaced header fields, malformed assumptions, duplicate assumption ids), the `## Acceptance Criteria` section (each AC needs a non-empty description), and non-empty task descriptions; the plan node requires `plan.md` with a non-empty `Approach:` and `tasks.md` with task lines; execute checks malformed or duplicate task lines, missing descriptions, missing `Output:`, AC closure, and `GATE-NA` pairings before advancing.
 - When a node is blocked, `blockers:` is a header line followed by `- <reason>` lines; `next` is `none` and the exit code is 1.
 - A `close` failure lists every validation error and appends `validation failed: <n> error(s)`.
 - `suggest:` is a read-only list joined by `; ` and is always the last line. It never changes the exit code; ignore it when it does not help. Current hints cover a missing `plan.md`, missing `tasks.md`, task file without task lines, missing or empty `Approach:`, and an unconfirmed safety assumption; a missing or empty `Approach:` also blocks the plan node and close.
@@ -61,9 +62,9 @@ Tasks are lines such as:
 - [x] T2 (AC-1): <description>; verify[test]: <command>; Output: <excerpt>
 ```
 
-- A task line carries an `(AC-n)` reference (required syntax in both shapes). In full shape each reference must name an AC declared under `## Acceptance Criteria`, and every AC must be covered by at least one task. In standard shape no AC list is declared, so the label is free-form and AC closure is not checked. A task-like line missing that reference (for example `- [x] T2: ...`) is a validation error, never silently skipped.
+- A task line carries an `(AC-n)` reference and a non-empty description (required syntax in both shapes); `- [x] T1 (AC-1):` or a tail that starts directly with a clause such as `verify:` is a validation error. In full shape each reference must name an AC declared under `## Acceptance Criteria`, and every AC must be covered by at least one task. In standard shape no AC list is declared, so the label is free-form and AC closure is not checked. A task-like line missing that reference (for example `- [x] T2: ...`) is a validation error, never silently skipped.
 - Task checkboxes accept `[x]` or `[X]` as checked; a checked uppercase task also requires `Output:` evidence.
-- In full shape, acceptance criteria are collected only from the `## Acceptance Criteria` section; a missing section (or ACs placed only in another section) is a validation error.
+- In full shape, acceptance criteria are collected only from the `## Acceptance Criteria` section; a missing section (or ACs placed only in another section) is a validation error. Each AC label needs a non-empty description (`- AC-1:` is an error).
 - Both shapes require at least one task line (`no task lines found` otherwise).
 - A checked task must carry `Output:` evidence. Evidence is pasted command output, never memory.
 - `verify[<gate>]:` registers a gate-specific command for `lint`, `format`, `type`, `test`, or `contract`. A flat `verify:` registers the `test` gate. An explicit empty `verify[test]:` counts as registered with no command and never falls back.

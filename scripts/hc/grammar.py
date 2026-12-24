@@ -258,6 +258,14 @@ def _clean_cmd(cmd: str) -> str:
     return text
 
 
+def task_description(tail: str) -> str:
+    """Return the leading description segment of a task tail, or '' when absent."""
+    if _CLAUSE_KEY_RE.match(tail.lstrip()):
+        return ""
+    segments = split_clause_segments(tail)
+    return segments[0].strip() if segments else ""
+
+
 def parse_gate_na(tail: str) -> list[str]:
     """Return GATE-NA gates used as clauses in a task tail."""
     gates: list[str] = []

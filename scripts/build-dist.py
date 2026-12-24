@@ -47,6 +47,9 @@ Safety: only <out>/harness-coding/ is ever cleaned, and --out must
 resolve inside the repo, be a directory (or absent), and sit outside the
 source directories references/ and scripts/ (and not be the repo root),
 so a misdirected --out cannot destroy source or pollute the allowlist.
+A non-directory or symlink at <out>/harness-coding is refused instead of
+being removed. --zip-stem must be a plain file name without path
+separators, so a zip always lands directly in --out.
 The build verifies itself: every copied file is compared against its
 normalized source and the bundle tree is checked for missing/extra files
 (and for any CRLF that survived) before the zip is written. Zip entries
@@ -166,17 +169,32 @@ def normalize_bytes(data: bytes) -> bytes:
     return data.replace(b"\r\n", b"\n")
 
 
-def build_bundle(out_dir: Path, sources: list[tuple[Path, Path]]) -> Path:
+def build_bundle(out_dir: Path, sources: list[tuple[Path, Path]]) -> Path | None:
     """Copy the allowlist into <out>/harness-coding/ (only this subdir is
-    cleaned), normalizing line endings on the way in."""
+    cleaned), normalizing line endings on the way in.
+
+    Refuses a symlink or non-directory at the bundle path so an unexpected
+    file is never removed or followed.
+    """
     bundle = out_dir / BUNDLE_NAME
-    if bundle.exists():
-        shutil.rmtree(bundle)  # blast radius: the bundle dir only
-    bundle.mkdir(parents=True)
+    if bundle.is_symlink() or (bundle.exists() and not bundle.is_dir()):
+        fail(f"refusing to replace non-directory bundle path: {bundle}")
+        return None
+    try:
+        if bundle.exists():
+            shutil.rmtree(bundle)  # blast radius: the bundle dir only
+        bundle.mkdir(parents=True)
+    except OSError as exc:
+        fail(f"cannot prepare bundle directory {bundle}: {exc}")
+        return None
     for rel, src in sources:
         dst = bundle / rel
-        dst.parent.mkdir(parents=True, exist_ok=True)
-        dst.write_bytes(normalize_bytes(src.read_bytes()))
+        try:
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            dst.write_bytes(normalize_bytes(src.read_bytes()))
+        except OSError as exc:
+            fail(f"cannot write bundle file {rel}: {exc}")
+            return None
     return bundle
 
 
@@ -200,22 +218,26 @@ def verify_bundle(bundle: Path, sources: list[tuple[Path, Path]]) -> list[str]:
     return errs
 
 
-def write_zip(out_dir: Path, bundle: Path, zip_stem: str) -> Path:
+def write_zip(out_dir: Path, bundle: Path, zip_stem: str) -> Path | None:
     zip_path = out_dir / f"{zip_stem}.zip"
-    with zipfile.ZipFile(zip_path, "w") as zf:
-        for p in sorted(bundle.rglob("*")):
-            if not p.is_file():
-                continue
-            arc = p.relative_to(bundle.parent).as_posix()
-            info = zipfile.ZipInfo(arc, date_time=ZIP_EPOCH)
-            info.create_system = 3  # pin Unix (metadata identity)
-            info.external_attr = 0o644 << 16
-            # STORED, not DEFLATED: zlib deflate output varies across
-            # platforms/zlib builds (empirical: v2.3.7 CI bfa9986c... vs
-            # Windows e6f1a290..., same size, different bytes). A stored
-            # entry is a raw copy + CRC32 -- deterministic by construction.
-            info.compress_type = zipfile.ZIP_STORED
-            zf.writestr(info, p.read_bytes())
+    try:
+        with zipfile.ZipFile(zip_path, "w") as zf:
+            for p in sorted(bundle.rglob("*")):
+                if not p.is_file():
+                    continue
+                arc = p.relative_to(bundle.parent).as_posix()
+                info = zipfile.ZipInfo(arc, date_time=ZIP_EPOCH)
+                info.create_system = 3  # pin Unix (metadata identity)
+                info.external_attr = 0o644 << 16
+                # STORED, not DEFLATED: zlib deflate output varies across
+                # platforms/zlib builds (empirical: v2.3.7 CI bfa9986c... vs
+                # Windows e6f1a290..., same size, different bytes). A stored
+                # entry is a raw copy + CRC32 -- deterministic by construction.
+                info.compress_type = zipfile.ZIP_STORED
+                zf.writestr(info, p.read_bytes())
+    except OSError as exc:
+        fail(f"cannot write release zip {zip_path}: {exc}")
+        return None
     return zip_path
 
 
@@ -230,6 +252,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = ap.parse_args(argv)
 
+    if args.zip_stem is not None and (
+        args.zip_stem in ("", ".", "..") or "/" in args.zip_stem or "\\" in args.zip_stem or "\x00" in args.zip_stem
+    ):
+        fail(f"--zip-stem must be a plain file name without path separators (got '{args.zip_stem}')")
+        return 1
     version = read_version()
     if version is None:
         return 1
@@ -242,6 +269,8 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     bundle = build_bundle(out_dir, sources)
+    if bundle is None:
+        return 1
     errs = verify_bundle(bundle, sources)
     if errs:
         for e in errs:
@@ -256,6 +285,8 @@ def main(argv: list[str] | None = None) -> int:
 
     if not args.no_zip:
         zip_path = write_zip(out_dir, bundle, zip_stem)
+        if zip_path is None:
+            return 1
         print(f"OK release zip: {zip_path.name}")
 
     print("\ninstall: copy or link the bundle dir into a skills directory --")

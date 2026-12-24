@@ -56,6 +56,9 @@ def load_flow(refs_dir: Path = REF_DIR) -> FlowConfig:
     if not isinstance(raw, dict):
         raise FlowConfigError("flow.toml root must be a table")
     raw_table = cast(dict[str, Any], raw)
+    schema = raw_table.get("schema")
+    if schema != 2:
+        raise FlowConfigError(f"flow.toml schema must be 2 (got {schema!r})")
     profiles_raw = raw_table.get("profiles", {})
     nodes_raw = raw_table.get("nodes", {})
     if not isinstance(profiles_raw, dict) or not isinstance(nodes_raw, dict):
@@ -67,10 +70,19 @@ def load_flow(refs_dir: Path = REF_DIR) -> FlowConfig:
         data = cast(dict[str, Any], value)
         sigs_raw = data.get("signatures", [])
         nodes_list_raw = data.get("nodes", [])
-        if not isinstance(sigs_raw, list) or not all(isinstance(sig, str) for sig in sigs_raw):
-            raise FlowConfigError(f"flow.toml profiles.{name}.signatures must be a string array")
-        if not isinstance(nodes_list_raw, list) or not all(isinstance(node, str) for node in nodes_list_raw):
-            raise FlowConfigError(f"flow.toml profiles.{name}.nodes must be a string array")
+        if not isinstance(sigs_raw, list) or not sigs_raw or not all(isinstance(sig, str) for sig in sigs_raw):
+            raise FlowConfigError(f"flow.toml profiles.{name}.signatures must be a non-empty string array")
+        if (
+            not isinstance(nodes_list_raw, list)
+            or not nodes_list_raw
+            or not all(isinstance(node, str) for node in nodes_list_raw)
+        ):
+            raise FlowConfigError(f"flow.toml profiles.{name}.nodes must be a non-empty string array")
+        for node in cast(list[str], nodes_list_raw):
+            if (name, node) not in PREDICATES:
+                raise FlowConfigError(
+                    f"flow.toml profiles.{name}.nodes references unknown node {node!r} (no predicate)"
+                )
         profiles[name] = Profile(
             name=name,
             signatures=tuple(cast(list[str], sigs_raw)),
@@ -200,6 +212,8 @@ def project(slug_dir: Path, root: Path, config: FlowConfig | None = None) -> Pro
     if chain is None:
         return None
     profile = cfg.profiles[profile_name]
+    if not profile.nodes:
+        raise FlowConfigError(f"flow.toml profiles.{profile_name}.nodes must be a non-empty string array")
     current = profile.nodes[-1]
     blockers: list[str] = []
     next_task = "none"

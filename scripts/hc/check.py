@@ -40,24 +40,32 @@ def _run_flow_fixture(case: Path) -> tuple[bool, str]:
         if not slug_dirs:
             return False, "flow fixture has no specs/<slug> directory"
         slug_dir = slug_dirs[0]
-        proj = flow.project(slug_dir, work)
-        if proj is None:
+        cfg_path = work / "references" / "flow.toml"
+        try:
+            cfg = flow.load_flow(work / "references") if cfg_path.is_file() else None
+            proj = flow.project(slug_dir, work, cfg)
+        except flow.FlowConfigError as exc:
             actual = {"profile": "none", "node": "none", "next": "none", "suggest": "none", "prompt": "none"}
-            err_pool = "no artifacts found (no spec.md or intent.md to project)"
+            err_pool = str(exc)
             got_exit = 1
         else:
-            actual = {
-                "profile": proj.profile,
-                "node": proj.node,
-                "next": proj.next_task,
-                "suggest": "; ".join(proj.suggestions) if proj.suggestions else "none",
-                "prompt": proj.prompt or "none",
-            }
-            parts = list(proj.blockers)
-            if proj.summary is not None:
-                parts.append(proj.summary)
-            err_pool = "\n".join(parts)
-            got_exit = proj.exit_code
+            if proj is None:
+                actual = {"profile": "none", "node": "none", "next": "none", "suggest": "none", "prompt": "none"}
+                err_pool = "no artifacts found (no spec.md or intent.md to project)"
+                got_exit = 1
+            else:
+                actual = {
+                    "profile": proj.profile,
+                    "node": proj.node,
+                    "next": proj.next_task,
+                    "suggest": "; ".join(proj.suggestions) if proj.suggestions else "none",
+                    "prompt": proj.prompt or "none",
+                }
+                parts = list(proj.blockers)
+                if proj.summary is not None:
+                    parts.append(proj.summary)
+                err_pool = "\n".join(parts)
+                got_exit = proj.exit_code
         details: list[str] = []
         for key, want in expected.items():
             if key == "exit":
