@@ -1,0 +1,4 @@
+cli
+args=--migrate missing-dir
+exit=1
+err=directory not found

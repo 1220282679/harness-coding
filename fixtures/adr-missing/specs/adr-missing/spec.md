@@ -3,5 +3,5 @@
 Requirement: a linked ADR file must exist
 Method: sdd, adr
 
-Acceptance criteria:
+## Acceptance Criteria
 - AC-1: ADR link is recorded in the plan

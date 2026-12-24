@@ -3,5 +3,5 @@
 Requirement: run-gate executes a registered test command and appends one record
 Evidence: journal
 
-Acceptance criteria:
+## Acceptance Criteria
 - AC-1: command executes and passes

@@ -146,12 +146,19 @@ def run(query: str, roots: list[str]) -> int:
 
 
 def run_fixtures(fixtures_dir: Path) -> int:
+    if not fixtures_dir.is_dir():
+        print(f"FAIL: fixtures directory not found: {fixtures_dir}")
+        return 3
     ok = True
     for case in sorted(p for p in fixtures_dir.iterdir() if p.is_dir()):
         expect: dict[str, str] = {}
         exp_file = case / ".expect"
         if exp_file.exists():
-            for line in exp_file.read_text(encoding="utf-8").splitlines():
+            try:
+                exp_text = exp_file.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                exp_text = ""
+            for line in exp_text.splitlines():
                 if "=" in line:
                     k, v = line.split("=", 1)
                     expect[k.strip()] = v.strip()

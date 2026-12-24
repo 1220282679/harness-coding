@@ -1,0 +1,4 @@
+cli
+args=--fixtures missing-fixtures-dir
+exit=1
+out=directory not found

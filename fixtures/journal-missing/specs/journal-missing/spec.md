@@ -3,5 +3,5 @@
 Requirement: a checked task without journal evidence fails validation
 Evidence: journal
 
-Acceptance criteria:
+## Acceptance Criteria
 - AC-1: task one needs evidence

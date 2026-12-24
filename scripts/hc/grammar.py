@@ -26,9 +26,10 @@ PROFILE_SIGNATURES: tuple[str, ...] = ("spec.md", "intent.md")
 HEAD_FIELDS: tuple[str, ...] = ("Method", "Evidence", "Contract", "Assumptions")
 
 ASSUMPTION_LINE_RE = re.compile(r"^\s*-\s*A\d+\s*(?:\[(confirmed|unconfirmed)\]\s*(\[risk=safety\])?)?\s*:\s*(.+)$")
-HEADER_FIELD_RE = re.compile(r"^(Method|Evidence|Contract)\s*:\s*(.*)$")
+HEADER_FIELD_RE = re.compile(r"^(Method|Evidence|Contract|Assumptions)\s*:\s*(.*)$")
 HEADER_FIELD_ANY_RE = re.compile(r"^(Method|Evidence|Contract|Assumptions)\s*:")
 
+ASSUMPTION_ID_RE = re.compile(r"^\s*-\s*(A\d+)\b")
 TASK_ID_RE = re.compile(r"^T\d+$")
 TS_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
@@ -56,6 +57,12 @@ def head_region(text: str) -> str:
     """Return everything before the first '## ' style heading."""
     m = re.search(r"^##\s", text, re.M)
     return text[: m.start()] if m else text
+
+
+def has_section(text: str, name: str) -> bool:
+    """True when an active '## <name>' heading exists (comments/code ignored)."""
+    clean = strip_code_and_comments(text)
+    return re.search(rf"^## {re.escape(name)}\s*$", clean, re.M) is not None
 
 
 def section(text: str, name: str) -> str:
@@ -99,7 +106,7 @@ def strip_code_and_comments(text: str) -> str:
 
 
 def header_field_entries(text: str) -> list[tuple[str, str]]:
-    """Return every active Method/Evidence/Contract field in the head region."""
+    """Return every active Method/Evidence/Contract/Assumptions field in the head region."""
     clean = strip_code_and_comments(text)
     entries: list[tuple[str, str]] = []
     for line in head_region(clean).splitlines():
@@ -133,29 +140,44 @@ def misplaced_header_fields(text: str) -> list[str]:
     return found
 
 
-def assumption_block(text: str) -> list[str]:
-    """Return the bullet lines of the head-region Assumptions: block.
+def assumption_blocks(text: str) -> list[list[str]]:
+    """Return bullet lines grouped by each head-region Assumptions: block.
 
     Takes the whole document text, internally limits itself to head_region.
-    The block ends at the first non-empty line that does not start with '-'.
+    A block ends at the first non-empty line that does not start with '-';
+    later Assumptions: headers in the head region start further blocks so
+    duplicate headers/ids stay visible to validation.
     """
     clean = strip_code_and_comments(text)
     lines = head_region(clean).splitlines()
-    result: list[str] = []
+    blocks: list[list[str]] = []
     in_block = False
     for line in lines:
-        stripped = line.strip()
-        if not in_block:
-            if re.match(r"^Assumptions\s*:", line):
-                in_block = True
+        if re.match(r"^Assumptions\s*:", line):
+            in_block = True
+            blocks.append([])
             continue
+        if not in_block:
+            continue
+        stripped = line.strip()
         if not stripped:
             continue
         if stripped.startswith("-"):
-            result.append(stripped)
+            blocks[-1].append(stripped)
         else:
-            break
-    return result
+            in_block = False
+    return blocks
+
+
+def assumption_block(text: str) -> list[str]:
+    """Return the bullet lines of every head-region Assumptions: block."""
+    return [line for block in assumption_blocks(text) for line in block]
+
+
+def assumption_id(line: str) -> str | None:
+    """Return the A<n> id of an assumption bullet, or None."""
+    m = ASSUMPTION_ID_RE.match(line)
+    return m.group(1) if m else None
 
 
 def parse_assumption(line: str) -> tuple[str | None, bool, str] | None:

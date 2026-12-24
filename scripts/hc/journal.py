@@ -102,7 +102,7 @@ def read_records(path: Path, expected_slug: str | None = None) -> tuple[list[Rec
     records: list[Record] = []
     errors: list[str] = []
     try:
-        text = path.read_text(encoding="utf-8")
+        text = path.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return records, errors
     for line_no, raw in enumerate(text.splitlines(), start=1):

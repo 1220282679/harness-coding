@@ -1,0 +1,3 @@
+fail
+err=duplicate header field 'Assumptions:'
+err=duplicate assumption id A1

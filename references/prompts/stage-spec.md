@@ -14,7 +14,7 @@ Author the requirement artifact for whichever profile the artifacts imply. Do no
 
 ## Task
 - Infer the profile from existing files: `spec.md` means full, `intent.md` means standard.
-- Full: write `specs/<slug>/spec.md` with `Requirement:` and at least one `AC-n`. Standard: write `specs/<slug>/intent.md` with `Intent:` and `Verify:`.
+- Full: write `specs/<slug>/spec.md` with `Requirement:` and at least one `AC-n` under `## Acceptance Criteria`. Standard: write `specs/<slug>/intent.md` with `Intent:` and `Verify:`.
 - Keep optional header fields (`Method:`, `Evidence:`, `Contract:`, `Assumptions:`) above the first `##` heading.
 - Ask when scope is ambiguous or a decision needs explicit confirmation; for the `scope-ambiguous` event, look up a query in `references/conditional-skills.md` and use `find_skill` if available.
 

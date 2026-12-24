@@ -1,0 +1,4 @@
+cli
+args=--migrate-fixtures missing-migrate-dir
+exit=1
+out=directory not found

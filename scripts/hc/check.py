@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parent.parent.parent
 
 
 def _expect_lines(path: Path) -> list[str]:
-    return [line.strip() for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    return [line.strip() for line in path.read_text(encoding="utf-8", errors="replace").splitlines() if line.strip()]
 
 
 def _run_flow_fixture(case: Path) -> tuple[bool, str]:
@@ -98,7 +98,11 @@ def _run_gate_fixture(case: Path) -> tuple[bool, str]:
         evidence = slug_dir / "evidence.jsonl"
         records = 0
         if evidence.is_file():
-            records = len([line for line in evidence.read_text(encoding="utf-8").splitlines() if line.strip()])
+            try:
+                evidence_text = evidence.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                evidence_text = ""
+            records = len([line for line in evidence_text.splitlines() if line.strip()])
         details: list[str] = []
         want_exit = expected.get("exit")
         if want_exit is not None and got_exit != int(want_exit):
@@ -171,10 +175,12 @@ def _run_report_fixture(case: Path) -> tuple[bool, str]:
         slug_dir = _slug_dir(work)
         if slug_dir is None:
             return False, "report fixture has no specs/<slug> directory"
-        buf = io.StringIO()
-        with contextlib.redirect_stdout(buf):
+        out_buf = io.StringIO()
+        err_buf = io.StringIO()
+        with contextlib.redirect_stdout(out_buf), contextlib.redirect_stderr(err_buf):
             got_exit = report.main([str(slug_dir)])
-        output = buf.getvalue()
+        output = out_buf.getvalue()
+        err_output = err_buf.getvalue()
     details: list[str] = []
     want_exit = expected.get("exit")
     if want_exit is not None and got_exit != int(want_exit):
@@ -183,8 +189,8 @@ def _run_report_fixture(case: Path) -> tuple[bool, str]:
         if want not in output:
             details.append(f"missing output substring: {want}")
     for want in errs:
-        if want not in output:
-            details.append(f"missing err substring: {want}")
+        if want not in err_output:
+            details.append(f"missing err substring: {want} (stderr={err_output!r})")
     return not details, "; ".join(details)
 
 
@@ -261,7 +267,11 @@ def _run_conformance_fixture(case: Path) -> tuple[bool, str]:
 
 def run_fixtures(fixdir: str) -> int:
     failures: list[str] = []
-    cases = sorted(p for p in Path(fixdir).iterdir() if p.is_dir())
+    fix_path = Path(fixdir)
+    if not fix_path.is_dir():
+        print(f"FAIL fixtures: directory not found: {fixdir}")
+        return 1
+    cases = sorted(p for p in fix_path.iterdir() if p.is_dir())
     if not cases:
         print(f"FAIL fixtures: no cases under {fixdir}")
         return 1
@@ -334,7 +344,11 @@ def run_fixtures(fixdir: str) -> int:
 
 def run_migrate_fixtures(fixdir: str) -> int:
     failures: list[str] = []
-    cases = sorted(p for p in Path(fixdir).iterdir() if p.is_dir())
+    fix_path = Path(fixdir)
+    if not fix_path.is_dir():
+        print(f"FAIL migrate-fixtures: directory not found: {fixdir}")
+        return 1
+    cases = sorted(p for p in fix_path.iterdir() if p.is_dir())
     if not cases:
         print(f"FAIL migrate-fixtures: no cases under {fixdir}")
         return 1
@@ -435,7 +449,11 @@ def main(argv: list[str]) -> int:
             print("usage: artifact-check.py --flow <slug_dir>")
             return 1
         slug_dir = Path(argv[i + 1])
-        proj = flow.project(slug_dir, Path.cwd())
+        try:
+            proj = flow.project(slug_dir, Path.cwd())
+        except flow.FlowConfigError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
         if proj is None:
             print("no artifacts found (no spec.md or intent.md to project)", file=sys.stderr)
             return 1
@@ -449,7 +467,11 @@ def main(argv: list[str]) -> int:
         slug_dir = Path(argv[i + 1])
         if artifacts.load_chain(slug_dir) is None:
             print("no artifacts found (no spec.md or intent.md to project)", file=sys.stderr)
-        lines, code = flow.next_projection(slug_dir, Path.cwd())
+        try:
+            lines, code = flow.next_projection(slug_dir, Path.cwd())
+        except flow.FlowConfigError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
         for line in lines:
             print(line)
         return code
@@ -466,12 +488,14 @@ def main(argv: list[str]) -> int:
         if not dirs:
             print("usage: artifact-check.py --migrate <specs_dir>... [--dry-run]")
             return 1
+        missing = [arg for arg in dirs if not Path(arg).is_dir()]
+        if missing:
+            for arg in missing:
+                print(f"error: {arg}: directory not found", file=sys.stderr)
+            return 1
         total: list[str] = []
         for arg in dirs:
             d = Path(arg)
-            if not d.is_dir():
-                print(f"  - {arg}: directory not found")
-                continue
             for td in sorted(p for p in d.iterdir() if p.is_dir()):
                 total.extend(artifacts.migrate_chain(td, dry_run=dry_run))
         for a in total:

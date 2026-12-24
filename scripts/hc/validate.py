@@ -39,7 +39,7 @@ def adr_link_errors(chain: artifacts.Chain, root: Path) -> list[str]:
             errs.append(f"ADR file missing: {link}")
             continue
         try:
-            text = path.read_text(encoding="utf-8")
+            text = path.read_text(encoding="utf-8", errors="replace")
         except OSError:
             errs.append(f"ADR file missing: {link}")
             continue

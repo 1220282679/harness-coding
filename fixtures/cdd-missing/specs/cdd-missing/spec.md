@@ -5,5 +5,5 @@ Method: sdd, cdd
 Evidence: journal
 Contract: docs/contracts/openapi.yaml
 
-Acceptance criteria:
+## Acceptance Criteria
 - AC-1: contract gate is missing

@@ -68,7 +68,12 @@ class Chain:
 
 
 def _read(path: Path) -> str:
-    return path.read_text(encoding="utf-8") if path.is_file() else ""
+    if not path.is_file():
+        return ""
+    try:
+        return path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
 
 
 def load_chain(slug_dir: Path) -> Chain | None:
@@ -108,8 +113,8 @@ def load_chain(slug_dir: Path) -> Chain | None:
     )
 
     if profile == "full":
-        clean_spec = grammar.strip_code_and_comments(spec_text)
-        for m in grammar.AC_RE.finditer(clean_spec):
+        ac_section = grammar.section(spec_text, "Acceptance Criteria")
+        for m in grammar.AC_RE.finditer(ac_section):
             ac_id, tag, body = m.groups()
             if ac_id in chain.spec_acs and ac_id not in chain.spec_ac_duplicates:
                 chain.spec_ac_duplicates.append(ac_id)
@@ -225,7 +230,7 @@ def _gate_exemption_errors(task_text: str, decl_text: str, where: str, decl_wher
     return errs
 
 
-def _task_errors(chain: Chain, where: str) -> list[str]:
+def task_errors(chain: Chain, where: str) -> list[str]:
     errs: list[str] = []
     body = grammar.without_sections(chain.tasks_text, {"Deferred", "Review", "Intent Additions"})
     for line in body.splitlines():
@@ -252,7 +257,39 @@ def _task_errors(chain: Chain, where: str) -> list[str]:
     return errs
 
 
-def _header_errors(chain: Chain) -> list[str]:
+def gate_exemption_errors(chain: Chain) -> list[str]:
+    w = chain.slug_dir.as_posix()
+    if chain.profile == "full":
+        return _gate_exemption_errors(
+            chain.tasks_text,
+            grammar.section(chain.spec_text, "Gate Exemptions"),
+            f"{w}/tasks.md",
+            f"{w}/spec.md",
+        )
+    where = f"{w}/intent.md"
+    return _gate_exemption_errors(
+        chain.intent_text,
+        grammar.section(chain.intent_text, "Gate Exemptions"),
+        where,
+        where,
+    )
+
+
+def _acceptance_section_errors(chain: Chain) -> list[str]:
+    if chain.profile != "full":
+        return []
+    w = chain.slug_dir.as_posix()
+    if not grammar.has_section(chain.spec_text, "Acceptance Criteria"):
+        return [f"{w}/spec.md: missing '## Acceptance Criteria' section"]
+    errs: list[str] = []
+    if not chain.spec_acs:
+        errs.append(f"{w}/spec.md: no acceptance criteria (AC-n) found")
+    for ac_id in chain.spec_ac_duplicates:
+        errs.append(f"{w}/spec.md: duplicate acceptance criterion {ac_id}")
+    return errs
+
+
+def _header_field_errors(chain: Chain) -> list[str]:
     errs: list[str] = []
     w = chain.slug_dir.as_posix()
     owning_text = chain.spec_text if chain.profile == "full" else chain.intent_text
@@ -280,21 +317,40 @@ def _header_errors(chain: Chain) -> list[str]:
         owning_where = f"{w}/intent.md"
         for field_name in grammar.misplaced_header_fields(chain.intent_text):
             errs.append(f"{owning_where}: header field '{field_name}:' after first '##' (move above the first heading)")
+        for field_name in duplicated_fields:
+            errs.append(f"{owning_where}: duplicate header field '{field_name}:'")
         for field_name in ("Method", "Evidence", "Contract"):
             if field_name in seen_fields:
                 errs.append(f"{owning_where}: {field_name}: not supported in intent.md (requires spec.md)")
+    return errs
 
-    safety_reported = False
+
+def _assumption_errors(chain: Chain) -> tuple[list[str], bool]:
+    errs: list[str] = []
+    safety = False
+    w = chain.slug_dir.as_posix()
+    owning_where = f"{w}/{'spec.md' if chain.profile == 'full' else 'intent.md'}"
+    seen_ids: set[str] = set()
     for line in chain.assumptions:
         parsed = grammar.parse_assumption(line)
         if parsed is None:
             errs.append(f"{owning_where}: malformed assumption line: {line}")
             continue
         status, risk, _text = parsed
-        if status == "unconfirmed" and risk and not safety_reported:
-            errs.append(safety_blocker())
-            safety_reported = True
+        aid = grammar.assumption_id(line)
+        if aid is not None:
+            if aid in seen_ids:
+                errs.append(f"{owning_where}: duplicate assumption id {aid}")
+            else:
+                seen_ids.add(aid)
+        if status == "unconfirmed" and risk:
+            safety = True
+    return errs, safety
 
+
+def _verify_tag_errors(chain: Chain) -> list[str]:
+    errs: list[str] = []
+    w = chain.slug_dir.as_posix()
     task_where = f"{w}/{'tasks.md' if chain.profile == 'full' else 'intent.md'}"
     seen_unknown: set[tuple[str, str]] = set()
     for task in chain.tasks:
@@ -305,6 +361,34 @@ def _header_errors(chain: Chain) -> list[str]:
     return errs
 
 
+def _structural_field_errors(chain: Chain) -> tuple[list[str], bool]:
+    errs = _header_field_errors(chain)
+    assumption_errs, safety = _assumption_errors(chain)
+    errs.extend(assumption_errs)
+    errs.extend(_verify_tag_errors(chain))
+    return errs, safety
+
+
+def field_errors(chain: Chain) -> list[str]:
+    """Always-on header/assumption/verify-tag errors (no safety close blocker)."""
+    errs, _safety = _structural_field_errors(chain)
+    return errs
+
+
+def draft_errors(chain: Chain) -> list[str]:
+    """Structural errors that must be clean before leaving the draft node."""
+    errs = _acceptance_section_errors(chain)
+    errs.extend(field_errors(chain))
+    return errs
+
+
+def _header_errors(chain: Chain) -> list[str]:
+    errs, safety = _structural_field_errors(chain)
+    if safety:
+        errs.append(safety_blocker())
+    return errs
+
+
 def baseline_errors(chain: Chain) -> list[str]:
     errs: list[str] = []
     w = chain.slug_dir.as_posix()
@@ -312,46 +396,29 @@ def baseline_errors(chain: Chain) -> list[str]:
         spec = grammar.strip_code_and_comments(chain.spec_text)
         if not re.search(r"^Requirement:", spec, re.M):
             errs.append(f"{w}/spec.md: missing 'Requirement:' line")
-        if not chain.spec_acs:
-            errs.append(f"{w}/spec.md: no acceptance criteria (AC-n) found")
-        for ac_id in chain.spec_ac_duplicates:
-            errs.append(f"{w}/spec.md: duplicate acceptance criterion {ac_id}")
+        errs.extend(_acceptance_section_errors(chain))
         names = {p.name for p in chain.slug_dir.iterdir() if p.is_file()}
         for required in ("plan.md", "tasks.md"):
             if required not in names:
                 errs.append(f"{w}: full channel requires {required}")
         if "tasks.md" in names:
             where = f"{w}/tasks.md"
-            errs.extend(_task_errors(chain, where))
+            errs.extend(task_errors(chain, where))
             if not chain.tasks:
                 errs.append(f"{where}: no task lines found")
             errs.extend(_review_errors(chain.tasks_text, where))
-            errs.extend(
-                _gate_exemption_errors(
-                    chain.tasks_text,
-                    grammar.section(chain.spec_text, "Gate Exemptions"),
-                    where,
-                    f"{w}/spec.md",
-                )
-            )
+            errs.extend(gate_exemption_errors(chain))
     else:
         intent = grammar.strip_code_and_comments(chain.intent_text)
         for field_name in ("Intent:", "Verify:"):
             if not re.search(rf"^{field_name}", intent, re.M):
                 errs.append(f"{w}/intent.md: missing '{field_name}' line")
         where = f"{w}/intent.md"
-        errs.extend(_task_errors(chain, where))
+        errs.extend(task_errors(chain, where))
         if not chain.tasks:
             errs.append(f"{where}: no task lines found")
         errs.extend(_review_errors(chain.intent_text, where))
-        errs.extend(
-            _gate_exemption_errors(
-                chain.intent_text,
-                grammar.section(chain.intent_text, "Gate Exemptions"),
-                where,
-                where,
-            )
-        )
+        errs.extend(gate_exemption_errors(chain))
     errs.extend(_header_errors(chain))
     return errs
 
@@ -408,24 +475,12 @@ def migrate_chain(d: Path, dry_run: bool = False) -> list[str]:
     used: set[str] = set()
     unknown: set[str] = set()
     names = {p.name for p in d.iterdir() if p.is_file()}
-    if "intent.md" in names:
-        path = d / "intent.md"
-        text = path.read_text(encoding="utf-8")
-        used, unknown = undeclared_gate_uses(text, grammar.section(text, "Gate Exemptions"))
-        if used:
-            actions.append(f"{d.as_posix()}: intent declares {', '.join(f'GATE-NA({g})' for g in sorted(used))}")
-        for gate in sorted(unknown):
-            actions.append(
-                f"{d.as_posix()}: SKIPPED unknown gate GATE-NA({gate}) (cannot migrate; validator still errors)"
-            )
-        if used and not dry_run:
-            path.write_text(_add_declarations(text, used), encoding="utf-8")
-    elif "spec.md" in names:
+    if "spec.md" in names:
         spec_path = d / "spec.md"
-        spec = spec_path.read_text(encoding="utf-8")
+        spec = _read(spec_path)
         if "tasks.md" in names:
-            tasks = (d / "tasks.md").read_text(encoding="utf-8")
-            spec_used, spec_unknown = undeclared_gate_uses(tasks, spec)
+            tasks = _read(d / "tasks.md")
+            spec_used, spec_unknown = undeclared_gate_uses(tasks, grammar.section(spec, "Gate Exemptions"))
             used |= spec_used
             unknown |= spec_unknown
         if used:
@@ -436,4 +491,16 @@ def migrate_chain(d: Path, dry_run: bool = False) -> list[str]:
             )
         if used and not dry_run:
             spec_path.write_text(_add_declarations(spec, used), encoding="utf-8")
+    elif "intent.md" in names:
+        path = d / "intent.md"
+        text = _read(path)
+        used, unknown = undeclared_gate_uses(text, grammar.section(text, "Gate Exemptions"))
+        if used:
+            actions.append(f"{d.as_posix()}: intent declares {', '.join(f'GATE-NA({g})' for g in sorted(used))}")
+        for gate in sorted(unknown):
+            actions.append(
+                f"{d.as_posix()}: SKIPPED unknown gate GATE-NA({gate}) (cannot migrate; validator still errors)"
+            )
+        if used and not dry_run:
+            path.write_text(_add_declarations(text, used), encoding="utf-8")
     return actions

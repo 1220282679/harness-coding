@@ -37,6 +37,7 @@ suggest: none
 
 - `prompt:` is the prompt bound to the current node in `flow.toml`, relative to the repository root (or `none`).
 - `node:` is the current or first blocked node.
+- Draft checks always-on header/field validity (unknown `Method`, duplicate or misplaced header fields, malformed assumptions, duplicate assumption ids) and the `## Acceptance Criteria` section; execute checks malformed or duplicate tasks, missing `Output:`, AC closure, and `GATE-NA` pairings before advancing.
 - When a node is blocked, `blockers:` is a header line followed by `- <reason>` lines; `next` is `none` and the exit code is 1.
 - A `close` failure lists every validation error and appends `validation failed: <n> error(s)`.
 - `suggest:` is a read-only list joined by `; ` and is always the last line. It never changes the exit code; ignore it when it does not help. Current hints cover a missing `plan.md`, missing `tasks.md`, task file without task lines, missing `Approach:`, and an unconfirmed safety assumption.
@@ -61,10 +62,12 @@ Tasks are lines such as:
 ```
 
 - Every task must reference at least one known AC, and every AC must be covered by a task.
+- In full shape, acceptance criteria are collected only from the `## Acceptance Criteria` section; a missing section (or ACs placed only in another section) is a validation error.
 - Both shapes require at least one task line (`no task lines found` otherwise).
 - A checked task must carry `Output:` evidence. Evidence is pasted command output, never memory.
 - `verify[<gate>]:` registers a gate-specific command for `lint`, `format`, `type`, `test`, or `contract`. A flat `verify:` registers the `test` gate. An explicit empty `verify[test]:` counts as registered with no command and never falls back.
 - `GATE-NA(<gate>)` may exempt `lint`, `format`, `type`, or `test`, never `contract`. Declare every exemption under `## Gate Exemptions` with a reason and scope; validation checks that use and declaration pair. A non-applicable gate is never silently skipped.
+- `--migrate` is a legacy remediation scan: it matches `GATE-NA(<gate>)` anywhere in `tasks.md` or `intent.md` outside `Deferred`/`Review` (including prose), adds missing declarations under `## Gate Exemptions`, and prefers `spec.md` when both shapes exist. Validation itself counts only clause positions, so use migration only for pre-v3 chains.
 - Quoted semicolons do not end a command (`python -c "import sys; print('ok')"` is one command); an unquoted `;` followed by a known clause key starts the next clause.
 
 ## Optional evidence journal
@@ -101,7 +104,7 @@ Assumptions:
 - A4 [unconfirmed] [risk=safety]: safety-relevant assumption needing confirmation
 ```
 
-The block ends at the first non-empty line that does not start with `-`. A bullet that is not a valid assumption line is a validation error. An `[unconfirmed] [risk=safety]` entry blocks closing until confirmed; `[risk=safety]` is only valid after `[unconfirmed]`.
+Each `Assumptions:` block ends at the first non-empty line that does not start with `-`; every such block in the head region is scanned. Duplicate `Assumptions:` header fields and duplicate `A<n>` ids are validation errors. A bullet that is not a valid assumption line is a validation error. An `[unconfirmed] [risk=safety]` entry blocks closing until confirmed; `[risk=safety]` is only valid after `[unconfirmed]`.
 
 Confirmation itself is required before irreversible or externally visible actions, public contracts, data models, and architecture-level choices (new port, event, or table schema). Other questions are left to the model's judgment; when no user can be asked, take the conservative option and record that the user could not be asked.
 

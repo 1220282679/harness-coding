@@ -26,7 +26,12 @@ def pick_base() -> str | None:
 
 
 def read(path: Path) -> str:
-    return path.read_text(encoding="utf-8") if path.exists() else ""
+    if not path.exists():
+        return ""
+    try:
+        return path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
 
 
 def _render_journal(d: Path, spec_text: str) -> list[str]:

@@ -3,11 +3,11 @@
 Requirement: demonstrate a legal gate exemption (Gate N/A protocol) — SQL-only migration-script change
 Background: the project has no applicable static type checking; the test gate runs migration-script smoke tests
 
-Acceptance criteria:
-- AC-1: psql -f migrations/001_init.sql && psql -c "\dt" output contains the users table
-
 Assumptions:
 - A1: the migration script is idempotent (IF NOT EXISTS), rationale: project migration convention
+
+## Acceptance Criteria
+- AC-1: psql -f migrations/001_init.sql && psql -c "\dt" output contains the users table
 
 Non-goals: do not touch any Python code
 

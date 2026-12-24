@@ -45,7 +45,7 @@ REQUIRED_PROFILES = ("full", "standard")
 
 def _read(path: Path) -> str | None:
     try:
-        return path.read_text(encoding="utf-8")
+        return path.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return None
 

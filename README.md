@@ -75,7 +75,7 @@ python scripts/find-skill.py "<query>"                # probe conditional skill 
 
 - **No artifacts**: the default for questions, small obvious edits, and reviews whose verdict is the deliverable.
 - **Standard shape**: `specs/<slug>/intent.md` with `Intent:`, `Verify:`, at least one task line, and `## Review`.
-- **Full shape**: `specs/<slug>/spec.md`, `plan.md`, and `tasks.md`; optional header fields (`Method:`, `Evidence:`, `Contract:`, `Assumptions:`) stay above the first `##`.
+- **Full shape**: `specs/<slug>/spec.md`, `plan.md`, and `tasks.md`; acceptance criteria (`- AC-n: ...`) live under `## Acceptance Criteria`; optional header fields (`Method:`, `Evidence:`, `Contract:`, `Assumptions:`) stay above the first `##`.
 - Prompts live in `references/prompts/`; templates live in `references/templates/`; method details live in `references/methods.md`; flow details and journal semantics live in `references/flow.md`.
 - `Assumptions:` entries may be tagged `[confirmed]` or `[unconfirmed] [risk=safety]`; an unconfirmed safety assumption blocks closing.
 

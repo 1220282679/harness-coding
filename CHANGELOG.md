@@ -9,7 +9,7 @@ description: Release history for the harness-coding skill. Covers the v2 artifac
 
 ## v3.0.0 — 2026-12-24
 
-Breaking rebuild of `main` from the v2.5.0 baseline into a stdlib, kernel-driven harness (C0 to C5). Old artifacts remain valid; the old channel model, adapter layer, and host config files are gone.
+Breaking rebuild of `main` from the v2.5.0 baseline into a stdlib, kernel-driven harness (C0 to C5). v2-era artifacts require migration: v3 collects ACs only from the canonical `## Acceptance Criteria` section and requires task lines in both profiles; the old channel model, adapter layer, and host config files are gone.
 
 ### Added
 
@@ -19,7 +19,7 @@ Breaking rebuild of `main` from the v2.5.0 baseline into a stdlib, kernel-driven
 - **Opt-in method modules** (`Method:` in full `spec.md`): `adr` (linked five-section ADR files), `cdd` (`Contract:` file + green `gate=contract` record), `bdd` (`[scenario]` AC with Given/When/Then), `tdd` (failing test record before the first green, with `TDD-NA(<reason>)` exemption).
 - **Assumptions safety baseline**: `Assumptions:` header entries accept optional `[confirmed]` / `[unconfirmed]` and `[risk=safety]` tags; an unconfirmed safety assumption blocks closing. Always-on header validation rejects misplaced header fields, unknown `Method`, unknown `verify[<gate>]`, and unsupported headers in `intent.md`.
 - **Structure conformance**: `--conformance references/` runs 7 checks covering SKILL.md length, flow.toml and predicate keys, prompt frontmatter and required sections, section-sign count, templates, capability contract, and conditional-skill index constraints.
-- **Fixtures**: 18 new fixtures (flow, journal, runner, method modules, assumptions) alongside the unchanged old 17; total 35, plus a `duplicates` fixture added by the post-rebuild scan fix (total 36).
+- **Fixtures**: 18 new fixtures (flow, journal, runner, method modules, assumptions) alongside the old fixtures updated to the v3 shape; total 35, plus a `duplicates` fixture added by the post-rebuild scan fix (total 36).
 - **Dogfood chain `specs/v3-kernel`**: the v3.0.0 rebuild recorded as a full chain (`Method: sdd, adr, cdd, bdd`, `Evidence: journal`) with ADR `docs/adr/0001-stdlib-kernel-package.md` and real `--run-gate` records in `evidence.jsonl`.
 
 ### Changed
@@ -44,7 +44,18 @@ Breaking rebuild of `main` from the v2.5.0 baseline into a stdlib, kernel-driven
 - **Strict identities and quotes**: duplicate AC, task, and header field declarations now error; apostrophes in a task description no longer swallow the following `verify:` clause.
 - **Regression coverage**: existing fixtures now exercise prose-only `Output:`/`GATE-NA`/`TDD-NA`, fenced examples, out-of-section declarations, and apostrophes; `fixtures/duplicates` covers duplicate IDs and header fields.
 - **Second scan pass (remaining items 8-19)**: standard chains now require at least one task line (`templates/intent.md` ships a row); BDD keywords use whole-word matching; `[risk=safety]` in assumption rationale is treated as prose; cdd rejects a `Contract:` path outside the repository root and requires a checked task with a non-empty `verify[contract]:` command; `--flow` prints the bound `prompt:`; conformance requires both `full` and `standard` profiles and rejects duplicate signatures. Project-level skill discovery and installer hints include `.workbuddy/skills`; `stage-execute.md` requires `Output:` whether or not the journal is declared; `flow.md` states that `--run-gate` runs in the caller's current working directory; fixture journal heads use short-sha values and release-workflow comments no longer name removed chains.
-- **Coverage for the second scan**: 15 new fixtures cover `--next` three-line output and exit codes (task, done, standard, blocked), report invalid-line placeholders, journal schema errors, direct-slug CLI validation, `--migrate --dry-run` (files unchanged), and negative conformance (`conformance-bad`); the release workflow builds twice and compares zip sha256 digests. Artifact fixture cases: 43 (plus migrate and skill sub-suites).
+- **Coverage for the second scan**: 15 new fixtures cover `--next` three-line output and exit codes (task, done, standard, blocked), report invalid-line placeholders, journal schema errors, direct-slug CLI validation, `--migrate --dry-run` (files unchanged), and negative conformance (`conformance-bad`); the release workflow builds twice and compares zip sha256 digests.
+
+### Fixed after the third scan (items 1-8)
+
+- **Compatibility claims reconciled**: CHANGELOG, `docs/adr/0001-stdlib-kernel-package.md`, and `specs/v3-kernel` now state that v2-era fixtures were updated to the v3 shape and legacy chains are migrated explicitly, instead of claiming old artifacts pass unchanged.
+- **AC section scoping**: acceptance criteria are collected only from `## Acceptance Criteria`; a missing section or ACs placed only in other sections (for example `## Non-goals`) now fails validation. All fixture specs were moved to the canonical heading.
+- **Assumptions validation**: every head-region `Assumptions:` block is scanned; duplicate `Assumptions:` header fields and duplicate `A<n>` ids now error while safety confirmation still blocks only close.
+- **Decoding and config errors**: artifact, journal, report, ADR, and conformance reads decode invalid UTF-8 with replacement instead of tracing back; malformed or unreadable `flow.toml` raises `FlowConfigError`, which `--flow` and `--next` report cleanly.
+- **Earlier projection errors**: `--flow` and `--next` now surface header/field and AC-section errors at the draft node and malformed tasks, missing `Output:`, AC closure, and `GATE-NA` pairing errors at execute instead of hiding them until close.
+- **Migration consistency**: `--migrate` prefers `spec.md` over `intent.md` when both exist (matching validation) and reads declarations only from `## Gate Exemptions`; missing directories exit 1 without printing a success summary.
+- **Fixture runner robustness**: missing fixture directories report an error instead of a traceback; report fixtures assert `err=` against captured stderr.
+- **Third-scan coverage**: 9 new artifact fixtures cover duplicate assumptions, missing/out-of-section ACs, invalid UTF-8 evidence, header errors in flow/next, migration scoping and dual-shape precedence, missing migrate directories, and missing fixture directories; 2 new migrate fixtures cover the migration fixes. Artifact fixture cases: 52; migrate fixture cases: 6.
 
 ## v2.5.0 — 2026-11-25
 

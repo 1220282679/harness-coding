@@ -2,5 +2,5 @@
 
 Requirement: plan.md missing while tasks already contain task lines
 
-Acceptance criteria:
+## Acceptance Criteria
 - AC-1: a task line exists
