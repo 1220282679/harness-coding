@@ -8,5 +8,5 @@
 - (none -- the guard's scope decision is recorded as spec A1)
 
 ## Review
-<!-- where review conclusions land (§5.2); an open blocker/major makes closing illegal -->
+<!-- Review entries: an open blocker or major makes closing illegal -->
 - R1 [resolved]: (minor) T2 must stay malformed forever or the fixture stops testing the guard -- enforced by the .expect err= assertion, which fails the fixture run if the error ever disappears

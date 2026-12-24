@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
 """Skill-library probe for the find_skill capability.
 
+Probes the standard home skill roots (~/.agents/skills, ~/.claude/skills,
+~/.codex/skills, ~/.config/opencode/skills, ~/.workbuddy/skills) plus the
+project-local .agents/.claude/.codex/.opencode/.workbuddy skill dirs.
+
 Exit codes:
   0 = hit(s) found
   1 = library present, no match
-  2 = no skill library found at all
-  3 = --fixtures self-test mode only: at least one fixture case failed
+  2 = no usable skill library (no root present, or roots present with no parseable SKILL.md)
+  3 = --fixtures self-test mode only: missing fixtures directory or at least one fixture case failed
 """
 
 from __future__ import annotations

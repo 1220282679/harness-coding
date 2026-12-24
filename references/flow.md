@@ -61,7 +61,7 @@ Tasks are lines such as:
 - [x] T2 (AC-1): <description>; verify[test]: <command>; Output: <excerpt>
 ```
 
-- Every task must reference at least one known AC, and every AC must be covered by a task.
+- A task line carries an `(AC-n)` reference (required syntax in both shapes). In full shape each reference must name an AC declared under `## Acceptance Criteria`, and every AC must be covered by at least one task. In standard shape no AC list is declared, so the label is free-form and AC closure is not checked.
 - In full shape, acceptance criteria are collected only from the `## Acceptance Criteria` section; a missing section (or ACs placed only in another section) is a validation error.
 - Both shapes require at least one task line (`no task lines found` otherwise).
 - A checked task must carry `Output:` evidence. Evidence is pasted command output, never memory.

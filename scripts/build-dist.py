@@ -6,18 +6,21 @@ Usage:
 
 Builds the runtime surface a harness loads into <out>/harness-coding/:
 
-    SKILL.md + references/** + scripts/*.py + scripts/hc/**/*.py + LICENSE
+    SKILL.md + LICENSE + references/** + scripts/<runtime entrypoints>
+    + scripts/hc/**/*.py
 
 and (by default) a release zip <out>/harness-coding-v<version>.zip, the
 version read from SKILL.md frontmatter. --zip-stem overrides the zip's
 file name (stem + ".zip") without touching SKILL.md -- used by the
 rolling release lane (CI main-push builds name the zip after the
 commit SHA; versioned tag pushes keep the default). The bundle is
-defined by an ALLOWLIST, not a blocklist: dev-only files (README,
-CHANGELOG, design docs, fixtures/, specs/, .claude/, opencode.json,
-.git*) can never leak into a bundle even when new ones appear in the
-repo. build-dist.py excludes itself -- the packager is not runtime
-surface.
+defined by an ALLOWLIST, not a blocklist: only the three runtime
+entrypoints (RUNTIME_SCRIPTS) and Python modules under scripts/hc/ are
+copied from scripts/, so dev-only files (README, CHANGELOG, design
+docs, fixtures/, specs/, docs/, requirements-dev.txt, .github/, .git*)
+and any unrelated helper added under scripts/ can never leak into a
+bundle. build-dist.py excludes itself by construction -- the packager
+is not on the allowlist.
 
 Cross-platform reproducibility -- guaranteed by construction, not by
 expectation: zip entries are STORED (no compression) with pinned
@@ -62,9 +65,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 VERSION_RE = re.compile(r"^version:\s*(\S+)", re.M)
 TOP_FILES = ("SKILL.md", "LICENSE")
-COPY_DIRS = ("references", "scripts")
 RUNTIME_SCRIPTS = ("artifact-check.py", "derive-report.py", "find-skill.py")
-SELF = "build-dist.py"  # the packager does not ship in the bundle
 BUNDLE_NAME = "harness-coding"
 ZIP_EPOCH = (1980, 1, 1, 0, 0, 0)  # fixed timestamp -> reproducible zips
 
@@ -73,6 +74,7 @@ INSTALL_HINTS = (
     ("opencode", "<project>/.opencode/skills/  or  ~/.config/opencode/skills/"),
     ("Codex", "<project>/.codex/skills/  or  ~/.codex/skills/"),
     ("WorkBuddy", "<project>/.workbuddy/skills/  or  ~/.workbuddy/skills/"),
+    ("Agent Skills", "<project>/.agents/skills/  or  ~/.agents/skills/"),
 )
 
 
@@ -91,43 +93,40 @@ def read_version() -> str | None:
 
 def collect_sources() -> list[tuple[Path, Path]] | None:
     """Allowlisted (relpath, src) pairs; None + message on a broken surface."""
-    files = []
+    files: list[tuple[Path, Path]] = []
     for name in TOP_FILES:
         p = REPO / name
         if not p.is_file():
             fail(f"required file missing: {name}")
             return None
         files.append((Path(name), p))
-    for dirname in COPY_DIRS:
-        d = REPO / dirname
-        if not d.is_dir():
-            fail(f"required directory missing: {dirname}")
-            return None
-        for p in sorted(d.rglob("*")):
-            if not p.is_file():
-                continue
-            if dirname == "scripts":
-                if p.suffix != ".py" or "__pycache__" in p.parts:
-                    continue
-                if p.name == SELF:
-                    continue
+    refs = REPO / "references"
+    if not refs.is_dir():
+        fail("required directory missing: references")
+        return None
+    for p in sorted(refs.rglob("*")):
+        if p.is_file():
             files.append((p.relative_to(REPO), p))
-    included = {rel.as_posix() for rel, _ in files}
-    for required in RUNTIME_SCRIPTS:
-        rel_path = f"scripts/{required}"
-        if rel_path not in included:
-            fail(f"runtime script missing from scripts/: {required}")
+    scripts = REPO / "scripts"
+    if not scripts.is_dir():
+        fail("required directory missing: scripts")
+        return None
+    for name in RUNTIME_SCRIPTS:
+        p = scripts / name
+        if not p.is_file():
+            fail(f"runtime script missing from scripts/: {name}")
             return None
-    hc_dir = REPO / "scripts" / "hc"
+        files.append((p.relative_to(REPO), p))
+    hc_dir = scripts / "hc"
     if not hc_dir.is_dir():
         fail("required directory missing: scripts/hc")
         return None
     kernel = sorted(p for p in hc_dir.rglob("*.py") if "__pycache__" not in p.parts)
+    if not kernel:
+        fail("no kernel modules found under scripts/hc")
+        return None
     for module in kernel:
-        rel_path = module.relative_to(REPO).as_posix()
-        if rel_path not in included:
-            fail(f"kernel module missing from bundle sources: {rel_path}")
-            return None
+        files.append((module.relative_to(REPO), module))
     return sorted(files)
 
 

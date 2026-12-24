@@ -7,7 +7,7 @@
 - (none)
 
 ## Review
-<!-- where review conclusions land (§5.2); an open blocker/major makes closing illegal -->
+<!-- Review entries: an open blocker or major makes closing illegal -->
 - R1 [resolved]: (minor) commented ACs also stop being referenceable targets -- a task citing a commented AC now errors "references unknown AC-<n>", which is the desired strictness (same shape as the v2.3.1 malformed-line guard)
 
 ```markdown

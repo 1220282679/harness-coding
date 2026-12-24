@@ -21,7 +21,7 @@ Contract: docs/contracts/openapi.yaml
 ## sdd core
 
 - Full shape: `specs/<slug>/spec.md`, `plan.md`, and `tasks.md`. `spec.md` needs `Requirement:` and at least one `AC-n` under `## Acceptance Criteria`; `tasks.md` needs at least one valid task line; every AC must be covered by a task.
-- Standard shape: `specs/<slug>/intent.md` with `Intent:`, `Verify:`, task lines, and `## Review` in the same file.
+- Standard shape: `specs/<slug>/intent.md` with `Intent:`, `Verify:`, task lines, and `## Review` in the same file; task lines carry an `(AC-n)` label but no AC list is declared, so the label is free-form and AC closure is checked only in full shape.
 - Acceptance criteria are append-only; tasks check off with `Output:` evidence; review and deferred sections follow `references/flow.md`.
 
 ## adr

@@ -56,7 +56,7 @@ def validate(slug_dir: Path, root: Path) -> list[str]:
         errs.append(f"{slug_dir.as_posix()}: slug '{name}' must be lowercase kebab-case")
     chain = artifacts.load_chain(slug_dir)
     if chain is None:
-        errs.append(f"{slug_dir.as_posix()}: no spec.md (full channel) or intent.md (standard channel) found")
+        errs.append(f"{slug_dir.as_posix()}: no spec.md (full profile) or intent.md (standard profile) found")
         return errs
     errs.extend(artifacts.baseline_errors(chain))
     if chain.declares_journal:

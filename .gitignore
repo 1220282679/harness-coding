@@ -2,10 +2,6 @@
 # not part of the skill bundle (see README). Users configure their own host.
 .claude/settings.local.json
 
-# v1-era local runtime reports (harness-reports/), unused by v3; keep
-# until confirmed every local copy is disposable
-harness-reports/
-
 # Python bytecode caches (e.g. scripts/__pycache__)
 __pycache__/
 *.py[cod]

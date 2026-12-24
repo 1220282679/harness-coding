@@ -400,7 +400,7 @@ def baseline_errors(chain: Chain) -> list[str]:
         names = {p.name for p in chain.slug_dir.iterdir() if p.is_file()}
         for required in ("plan.md", "tasks.md"):
             if required not in names:
-                errs.append(f"{w}: full channel requires {required}")
+                errs.append(f"{w}: full profile requires {required}")
         if "tasks.md" in names:
             where = f"{w}/tasks.md"
             errs.extend(task_errors(chain, where))
