@@ -15,7 +15,6 @@ TASK_RE = re.compile(r"^\s*-\s*\[([ x])\]\s*(T\d+)\s*\(([^)]*)\)\s*:(.*)$")
 TASK_LIKE_RE = re.compile(r"^\s*-\s*\[[ x]\]\s*T\d+")
 REVIEW_RE = re.compile(r"^\s*-\s*(R\d+)\s*\[([^\]]+)\]\s*:?(\s*.*)$")
 GATE_NA_RE = re.compile(r"GATE-NA\((\w+)\)")
-OUTPUT_RE = re.compile(r"output:", re.IGNORECASE)
 TDD_NA_RE = re.compile(r"TDD-NA\(\s*([^)]*)\)")
 ADR_LINK_RE = re.compile(r"→\s*(docs/adr/[^\s)]+?\.md)")
 
@@ -45,7 +44,12 @@ JOURNAL_REQUIRED_FIELDS: tuple[tuple[str, type], ...] = (
     ("head", str),
 )
 
-_CLAUSE_KEY_RE = re.compile(r"^(?:verify:|verify\[[^\]]*\]:|GATE-NA\(|TDD-NA\(|(?i:Output):)")
+_CLAUSE_KEY_RE = re.compile(r"^(?:verify\s*:|verify\[[^\]]*\]\s*:|GATE-NA\(|TDD-NA\(|(?i:Output)\s*:)")
+_VERIFY_CLAUSE_RE = re.compile(r"^verify(?:\s*:|\[[^\]]*\]\s*:)")
+_OUTPUT_CLAUSE_RE = re.compile(r"^Output\s*:", re.IGNORECASE)
+_GATE_NA_CLAUSE_RE = re.compile(r"^GATE-NA\((\w+)\)")
+_TDD_NA_CLAUSE_RE = re.compile(r"^TDD-NA\(\s*([^)]*)\)")
+_DECLARATION_RE = re.compile(r"^\s*-\s*GATE-NA\((\w+)\)\s*:\s*(.*)$")
 
 
 def head_region(text: str) -> str:
@@ -56,19 +60,21 @@ def head_region(text: str) -> str:
 
 def section(text: str, name: str) -> str:
     """Return the body of a '## <name>' section ('' when absent)."""
-    m = re.search(rf"^## {re.escape(name)}\s*$", text, re.M)
+    clean = strip_code_and_comments(text)
+    m = re.search(rf"^## {re.escape(name)}\s*$", clean, re.M)
     if not m:
         return ""
-    rest = text[m.end() :]
+    rest = clean[m.end() :]
     nxt = re.search(r"^## ", rest, re.M)
     body = rest[: nxt.start()] if nxt else rest
     return body.strip()
 
 
 def without_sections(text: str, names: set[str]) -> str:
+    clean = strip_code_and_comments(text)
     out: list[str] = []
     skip: str | None = None
-    for line in text.splitlines():
+    for line in clean.splitlines():
         m = re.match(r"^## (.+?)\s*$", line)
         if m:
             skip = m.group(1) if m.group(1) in names else None
@@ -92,22 +98,33 @@ def strip_code_and_comments(text: str) -> str:
     return strip_code_blocks(without_comments(text))
 
 
+def header_field_entries(text: str) -> list[tuple[str, str]]:
+    """Return every active Method/Evidence/Contract field in the head region."""
+    clean = strip_code_and_comments(text)
+    entries: list[tuple[str, str]] = []
+    for line in head_region(clean).splitlines():
+        m = HEADER_FIELD_RE.match(line)
+        if m:
+            entries.append((m.group(1), m.group(2).strip()))
+    return entries
+
+
 def header_fields(text: str) -> dict[str, str]:
     """Parse Method/Evidence/Contract fields from the head region only."""
     fields: dict[str, str] = {}
-    for line in head_region(text).splitlines():
-        m = HEADER_FIELD_RE.match(line)
-        if m and m.group(1) not in fields:
-            fields[m.group(1)] = m.group(2).strip()
+    for name, value in header_field_entries(text):
+        if name not in fields:
+            fields[name] = value
     return fields
 
 
 def misplaced_header_fields(text: str) -> list[str]:
     """Header-like lines appearing after the first '##' heading."""
-    m = re.search(r"^##\s", text, re.M)
+    clean = strip_code_and_comments(text)
+    m = re.search(r"^##\s", clean, re.M)
     if not m:
         return []
-    body = strip_code_and_comments(text[m.start() :])
+    body = clean[m.start() :]
     found: list[str] = []
     for line in body.splitlines():
         fm = HEADER_FIELD_ANY_RE.match(line)
@@ -122,8 +139,8 @@ def assumption_block(text: str) -> list[str]:
     Takes the whole document text, internally limits itself to head_region.
     The block ends at the first non-empty line that does not start with '-'.
     """
-    head = without_comments(head_region(text))
-    lines = head.splitlines()
+    clean = strip_code_and_comments(text)
+    lines = head_region(clean).splitlines()
     result: list[str] = []
     in_block = False
     for line in lines:
@@ -172,29 +189,40 @@ def parse_methods(value: str) -> tuple[list[str], list[str]]:
 
 
 def split_clause_segments(tail: str) -> list[str]:
-    """Split a task tail at quote-aware semicolons that precede clause keys."""
+    """Split a task tail at semicolons that precede a known clause key.
+
+    Description text is never quoted (apostrophes like "don't" must not hide
+    later clauses). Quotes only shield semicolons inside verify commands.
+    """
     segments: list[str] = []
     start = 0
-    i = 0
+    in_clause = _CLAUSE_KEY_RE.match(tail.lstrip()) is not None
+    track_quotes = in_clause and _VERIFY_CLAUSE_RE.match(tail.lstrip()) is not None
     quote: str | None = None
+    i = 0
     n = len(tail)
     while i < n:
         ch = tail[i]
-        if quote is not None:
-            if quote == '"' and ch == "\\":
-                i += 2
+        if in_clause and track_quotes:
+            if quote is not None:
+                if quote == '"' and ch == "\\":
+                    i += 2
+                    continue
+                if ch == quote:
+                    quote = None
+                i += 1
                 continue
-            if ch == quote:
-                quote = None
-            i += 1
-            continue
-        if ch in ('"', "'"):
-            quote = ch
-            i += 1
-            continue
+            if ch in ('"', "'"):
+                quote = ch
+                i += 1
+                continue
         if ch == ";" and _CLAUSE_KEY_RE.match(tail[i + 1 :].lstrip()):
             segments.append(tail[start:i])
             start = i + 1
+            in_clause = True
+            rest = tail[start:].lstrip()
+            track_quotes = _VERIFY_CLAUSE_RE.match(rest) is not None
+            quote = None
         i += 1
     segments.append(tail[start:])
     return segments
@@ -205,6 +233,31 @@ def _clean_cmd(cmd: str) -> str:
     while text.endswith(";"):
         text = text[:-1].rstrip()
     return text
+
+
+def parse_gate_na(tail: str) -> list[str]:
+    """Return GATE-NA gates used as clauses in a task tail."""
+    gates: list[str] = []
+    for seg in split_clause_segments(tail):
+        m = _GATE_NA_CLAUSE_RE.match(seg.strip())
+        if m:
+            gates.append(m.group(1))
+    return gates
+
+
+def parse_tdd_na(tail: str) -> list[str]:
+    """Return TDD-NA reasons used as clauses in a task tail."""
+    reasons: list[str] = []
+    for seg in split_clause_segments(tail):
+        m = _TDD_NA_CLAUSE_RE.match(seg.strip())
+        if m:
+            reasons.append(m.group(1))
+    return reasons
+
+
+def has_output_clause(tail: str) -> bool:
+    """True when an Output: clause (not description prose) is present."""
+    return any(_OUTPUT_CLAUSE_RE.match(seg.strip()) for seg in split_clause_segments(tail))
 
 
 def parse_verify_clauses(tail: str) -> list[tuple[str | None, str]]:
@@ -243,12 +296,24 @@ def is_task_like(line: str) -> bool:
 
 
 def field(text: str, name: str) -> str:
-    m = re.search(rf"^{re.escape(name)}:\s*(.+)$", text, re.M)
+    clean = strip_code_and_comments(text)
+    m = re.search(rf"^{re.escape(name)}:\s*(.+)$", clean, re.M)
     return m.group(1).strip() if m else ""
 
 
+def gate_declarations(text: str) -> list[tuple[str, str]]:
+    """Parse '- GATE-NA(<gate>): <reason + scope>' lines from a section."""
+    clean = strip_code_and_comments(text)
+    declarations: list[tuple[str, str]] = []
+    for line in clean.splitlines():
+        m = _DECLARATION_RE.match(line)
+        if m:
+            declarations.append((m.group(1), m.group(2).strip()))
+    return declarations
+
+
 def adr_links(plan_text: str) -> list[str]:
-    clean = without_comments(plan_text)
+    clean = strip_code_and_comments(plan_text)
     links: list[str] = []
     for line in clean.splitlines():
         if re.match(r"^\s*-\s*AD-\d+\s*:", line):

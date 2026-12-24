@@ -1,6 +1,7 @@
 # broken spec
 
 Requirement: sample that triggers validation failures
+Note: prose mention GATE-NA(format) must not declare an exemption
 Background: deliberately broken, proves the validator has teeth
 
 Acceptance criteria:

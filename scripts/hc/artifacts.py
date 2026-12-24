@@ -46,6 +46,8 @@ class Chain:
     review_items: list[ReviewItem] = field(default_factory=list)
     assumptions: list[str] = field(default_factory=list)
     header_fields: dict[str, str] = field(default_factory=dict)
+    spec_ac_duplicates: list[str] = field(default_factory=list)
+    task_duplicates: list[str] = field(default_factory=list)
 
     @property
     def evidence_path(self) -> Path:
@@ -106,18 +108,24 @@ def load_chain(slug_dir: Path) -> Chain | None:
     )
 
     if profile == "full":
-        clean_spec = grammar.without_comments(spec_text)
+        clean_spec = grammar.strip_code_and_comments(spec_text)
         for m in grammar.AC_RE.finditer(clean_spec):
             ac_id, tag, body = m.groups()
+            if ac_id in chain.spec_acs and ac_id not in chain.spec_ac_duplicates:
+                chain.spec_ac_duplicates.append(ac_id)
             chain.spec_acs[ac_id] = body.strip()
             chain.ac_tags[ac_id] = tag.strip() if tag else None
 
     body = grammar.without_sections(tasks_text, {"Deferred", "Review", "Intent Additions"})
+    seen_tids: set[str] = set()
     for line in body.splitlines():
         task_match = grammar.TASK_RE.match(line)
         if not task_match:
             continue
         checked_raw, tid, refs, tail = task_match.groups()
+        if tid in seen_tids and tid not in chain.task_duplicates:
+            chain.task_duplicates.append(tid)
+        seen_tids.add(tid)
         chain.tasks.append(
             Task(
                 tid=tid,
@@ -125,7 +133,7 @@ def load_chain(slug_dir: Path) -> Chain | None:
                 ac_refs=tuple(re.findall(r"AC-\d+", refs)),
                 tail=tail,
                 verify=tuple(grammar.parse_verify_clauses(tail)),
-                tdd_na_reasons=tuple(grammar.TDD_NA_RE.findall(tail)),
+                tdd_na_reasons=tuple(grammar.parse_tdd_na(tail)),
             )
         )
 
@@ -166,7 +174,8 @@ def open_blocking_items(chain: Chain) -> list[tuple[str, str]]:
 
 
 def has_approach(chain: Chain) -> bool:
-    return bool(re.search(r"^Approach\s*:", chain.plan_text, re.M))
+    clean = grammar.strip_code_and_comments(chain.plan_text)
+    return bool(re.search(r"^Approach\s*:", clean, re.M))
 
 
 def _review_errors(review_text: str, where: str) -> list[str]:
@@ -194,12 +203,18 @@ def _review_errors(review_text: str, where: str) -> list[str]:
     return errs
 
 
-def _gate_exemption_errors(task_text: str, decl_text: str, where: str) -> list[str]:
+def _gate_exemption_errors(task_text: str, decl_text: str, where: str, decl_where: str) -> list[str]:
     errs: list[str] = []
-    declared = set(grammar.GATE_NA_RE.findall(grammar.without_comments(decl_text)))
-    body = grammar.without_sections(grammar.without_comments(task_text), {"Deferred", "Review"})
+    declared: set[str] = set()
+    for gate, reason in grammar.gate_declarations(decl_text):
+        declared.add(gate)
+        if gate not in grammar.EXEMPT_GATES:
+            errs.append(f"{decl_where}: GATE-NA({gate}) -- unknown gate (use lint/format/type/test)")
+        elif not reason:
+            errs.append(f"{decl_where}: GATE-NA({gate}) declaration needs a reason and scope")
+    body = grammar.without_sections(task_text, {"Deferred", "Review"})
     for line in body.splitlines():
-        for gate in grammar.GATE_NA_RE.findall(line):
+        for gate in grammar.parse_gate_na(line):
             if gate not in grammar.EXEMPT_GATES:
                 errs.append(f"{where}: GATE-NA({gate}) -- unknown gate (use lint/format/type/test)")
             elif gate not in declared:
@@ -219,6 +234,8 @@ def _task_errors(chain: Chain, where: str) -> list[str]:
                 f"{where}: malformed task line (expected '- [x] T<n> (AC-x): <desc>; "
                 f"verify: <cmd>') -- silently skipped otherwise: {line.strip()}"
             )
+    for tid in chain.task_duplicates:
+        errs.append(f"{where}: duplicate task id {tid}")
     covered: set[str] = set()
     for task in chain.tasks:
         if not task.ac_refs:
@@ -227,7 +244,7 @@ def _task_errors(chain: Chain, where: str) -> list[str]:
             if chain.spec_acs and ac not in chain.spec_acs:
                 errs.append(f"{where}: {task.tid} references unknown {ac}")
             covered.add(ac)
-        if task.checked and not grammar.OUTPUT_RE.search(task.tail):
+        if task.checked and not grammar.has_output_clause(task.tail):
             errs.append(f"{where}: {task.tid} is checked but has no 'Output:' (evidence must accompany the check)")
     if chain.spec_acs and chain.tasks:
         for ac in sorted(set(chain.spec_acs) - covered):
@@ -238,23 +255,33 @@ def _task_errors(chain: Chain, where: str) -> list[str]:
 def _header_errors(chain: Chain) -> list[str]:
     errs: list[str] = []
     w = chain.slug_dir.as_posix()
+    owning_text = chain.spec_text if chain.profile == "full" else chain.intent_text
+    entries = grammar.header_field_entries(owning_text)
+    seen_fields: set[str] = set()
+    duplicated_fields: list[str] = []
+    for field_name, _value in entries:
+        if field_name in seen_fields and field_name not in duplicated_fields:
+            duplicated_fields.append(field_name)
+        seen_fields.add(field_name)
     if chain.profile == "full":
         owning_where = f"{w}/spec.md"
         for field_name in grammar.misplaced_header_fields(chain.spec_text):
             errs.append(f"{owning_where}: header field '{field_name}:' after first '##' (move above the first heading)")
-        method_raw = chain.header_fields.get("Method", "")
-        _valid, invalid_methods = grammar.parse_methods(method_raw)
-        for value in invalid_methods:
-            errs.append(f"{owning_where}: unknown Method: {value}")
-        evidence_value = chain.header_fields.get("Evidence", "")
-        if evidence_value and evidence_value != "journal":
-            errs.append(f"{owning_where}: unknown Evidence: {evidence_value} (supported: journal)")
+        for field_name in duplicated_fields:
+            errs.append(f"{owning_where}: duplicate header field '{field_name}:'")
+        for field_name, value in entries:
+            if field_name == "Method":
+                _valid, invalid_methods = grammar.parse_methods(value)
+                for method in invalid_methods:
+                    errs.append(f"{owning_where}: unknown Method: {method}")
+            elif field_name == "Evidence" and value and value != "journal":
+                errs.append(f"{owning_where}: unknown Evidence: {value} (supported: journal)")
     else:
         owning_where = f"{w}/intent.md"
         for field_name in grammar.misplaced_header_fields(chain.intent_text):
             errs.append(f"{owning_where}: header field '{field_name}:' after first '##' (move above the first heading)")
         for field_name in ("Method", "Evidence", "Contract"):
-            if field_name in chain.header_fields:
+            if field_name in seen_fields:
                 errs.append(f"{owning_where}: {field_name}: not supported in intent.md (requires spec.md)")
 
     safety_reported = False
@@ -282,11 +309,13 @@ def baseline_errors(chain: Chain) -> list[str]:
     errs: list[str] = []
     w = chain.slug_dir.as_posix()
     if chain.profile == "full":
-        spec = chain.spec_text
+        spec = grammar.strip_code_and_comments(chain.spec_text)
         if not re.search(r"^Requirement:", spec, re.M):
             errs.append(f"{w}/spec.md: missing 'Requirement:' line")
         if not chain.spec_acs:
             errs.append(f"{w}/spec.md: no acceptance criteria (AC-n) found")
+        for ac_id in chain.spec_ac_duplicates:
+            errs.append(f"{w}/spec.md: duplicate acceptance criterion {ac_id}")
         names = {p.name for p in chain.slug_dir.iterdir() if p.is_file()}
         for required in ("plan.md", "tasks.md"):
             if required not in names:
@@ -297,16 +326,30 @@ def baseline_errors(chain: Chain) -> list[str]:
             if not chain.tasks:
                 errs.append(f"{where}: no task lines found")
             errs.extend(_review_errors(chain.tasks_text, where))
-            errs.extend(_gate_exemption_errors(chain.tasks_text, chain.spec_text, where))
+            errs.extend(
+                _gate_exemption_errors(
+                    chain.tasks_text,
+                    grammar.section(chain.spec_text, "Gate Exemptions"),
+                    where,
+                    f"{w}/spec.md",
+                )
+            )
     else:
-        intent = chain.intent_text
+        intent = grammar.strip_code_and_comments(chain.intent_text)
         for field_name in ("Intent:", "Verify:"):
             if not re.search(rf"^{field_name}", intent, re.M):
                 errs.append(f"{w}/intent.md: missing '{field_name}' line")
         where = f"{w}/intent.md"
         errs.extend(_task_errors(chain, where))
-        errs.extend(_review_errors(intent, where))
-        errs.extend(_gate_exemption_errors(intent, grammar.section(intent, "Gate Exemptions"), where))
+        errs.extend(_review_errors(chain.intent_text, where))
+        errs.extend(
+            _gate_exemption_errors(
+                chain.intent_text,
+                grammar.section(chain.intent_text, "Gate Exemptions"),
+                where,
+                where,
+            )
+        )
     errs.extend(_header_errors(chain))
     return errs
 
@@ -319,8 +362,8 @@ MIGRATION_NOTE = (
 
 
 def undeclared_gate_uses(task_text: str, decl_text: str) -> tuple[set[str], set[str]]:
-    declared = set(grammar.GATE_NA_RE.findall(grammar.without_comments(decl_text)))
-    body = grammar.without_sections(grammar.without_comments(task_text), {"Deferred", "Review"})
+    declared = {gate for gate, _reason in grammar.gate_declarations(decl_text)}
+    body = grammar.without_sections(task_text, {"Deferred", "Review"})
     migratable: set[str] = set()
     unknown: set[str] = set()
     for gate in grammar.GATE_NA_RE.findall(body):

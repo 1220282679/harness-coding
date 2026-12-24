@@ -1,0 +1,5 @@
+fail
+err=duplicate acceptance criterion AC-1
+err=duplicate task id T1
+err=duplicate header field 'Method:'
+err=unknown Method: bogus

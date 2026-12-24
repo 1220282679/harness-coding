@@ -15,3 +15,7 @@ Assumptions:
 - A1: single-line comments (<!-- - AC-4: ... -->) were never collected (the line starts with '<', so AC_RE cannot match); only the multi-line block shape is the blind spot
 
 Non-goals: no changes to gate-exemption scanning (already comment-stripped since v2.2.8)
+
+```markdown
+- AC-9: example acceptance criterion inside a fenced code block
+```

@@ -231,7 +231,10 @@ def _run_validate(args: list[str]) -> int:
         if not d.is_dir():
             all_errs.append(f"{d}: directory not found")
             continue
-        task_dirs = sorted(p for p in d.iterdir() if p.is_dir())
+        if (d / "spec.md").is_file() or (d / "intent.md").is_file():
+            task_dirs = [d]
+        else:
+            task_dirs = sorted(p for p in d.iterdir() if p.is_dir())
         if not task_dirs:
             print(f"PASS {d}: no task artifacts (nothing to validate)")
             continue

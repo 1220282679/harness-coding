@@ -1,0 +1,2 @@
+- [x] T1 (AC-1): first task; verify: echo ok; Output: ok
+- [ ] T1 (AC-1): duplicate task; verify: echo ok

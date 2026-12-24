@@ -19,7 +19,7 @@ Breaking rebuild of `main` from the v2.5.0 baseline into a stdlib, kernel-driven
 - **Opt-in method modules** (`Method:` in full `spec.md`): `adr` (linked five-section ADR files), `cdd` (`Contract:` file + green `gate=contract` record), `bdd` (`[scenario]` AC with Given/When/Then), `tdd` (failing test record before the first green, with `TDD-NA(<reason>)` exemption).
 - **Assumptions safety baseline**: `Assumptions:` header entries accept optional `[confirmed]` / `[unconfirmed]` and `[risk=safety]` tags; an unconfirmed safety assumption blocks closing. Always-on header validation rejects misplaced header fields, unknown `Method`, unknown `verify[<gate>]`, and unsupported headers in `intent.md`.
 - **Structure conformance**: `--conformance references/` runs 7 checks covering SKILL.md length, flow.toml and predicate keys, prompt frontmatter and required sections, section-sign count, templates, capability contract, and conditional-skill index constraints.
-- **Fixtures**: 18 new fixtures (flow, journal, runner, method modules, assumptions) alongside the unchanged old 17; total 35.
+- **Fixtures**: 18 new fixtures (flow, journal, runner, method modules, assumptions) alongside the unchanged old 17; total 35, plus a `duplicates` fixture added by the post-rebuild scan fix (total 36).
 - **Dogfood chain `specs/v3-kernel`**: the v3.0.0 rebuild recorded as a full chain (`Method: sdd, adr, cdd, bdd`, `Evidence: journal`) with ADR `docs/adr/0001-stdlib-kernel-package.md` and real `--run-gate` records in `evidence.jsonl`.
 
 ### Changed
@@ -35,6 +35,14 @@ Breaking rebuild of `main` from the v2.5.0 baseline into a stdlib, kernel-driven
 - Journal records validate 8 required fields and types; report renders invalid lines as placeholders; flow skips bad records without crashing.
 - `--next` output fixed to three lines with `open_blocking` counting only blockers and majors and `verify: none` when no command is registered.
 - Conformance uses word-boundary matching after stripping comments and code blocks, verifies `signatures` are valid profile files, and checks `PREDICATES` and prompt tables both ways.
+
+### Fixed after the post-rebuild scan
+
+- **Direct slug validation**: `artifact-check.py specs/<slug>` now validates the chain instead of reporting a vacuous PASS from an empty task directory scan.
+- **Clause-scoped evidence and exemptions**: `Output:`, `GATE-NA(...)`, and `TDD-NA(...)` only count as clauses, never as prose in a description or verify command; `GATE-NA` declarations are scoped to `## Gate Exemptions`, require a non-empty reason/scope, and reject unknown gates.
+- **Inert examples and headers**: fenced code blocks and HTML comments are stripped before AC, task, review, requirement/intent/approach, and assumption scans; commented headers can no longer satisfy validation or hide suggestions.
+- **Strict identities and quotes**: duplicate AC, task, and header field declarations now error; apostrophes in a task description no longer swallow the following `verify:` clause.
+- **Regression coverage**: existing fixtures now exercise prose-only `Output:`/`GATE-NA`/`TDD-NA`, fenced examples, out-of-section declarations, and apostrophes; `fixtures/duplicates` covers duplicate IDs and header fields.
 
 ## v2.5.0 — 2026-11-25
 

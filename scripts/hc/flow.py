@@ -70,7 +70,8 @@ def infer_profile(config: FlowConfig, slug_dir: Path) -> str | None:
 def _full_draft(chain: artifacts.Chain, root: Path) -> list[str]:
     _ = root
     errs: list[str] = []
-    if not re.search(r"^Requirement:", chain.spec_text, re.M):
+    spec = grammar.strip_code_and_comments(chain.spec_text)
+    if not re.search(r"^Requirement:", spec, re.M):
         errs.append("spec.md missing Requirement:")
     if not chain.spec_acs:
         errs.append("spec.md has no AC-n")
@@ -103,9 +104,10 @@ def _full_execute(chain: artifacts.Chain, root: Path) -> list[str]:
 def _standard_draft(chain: artifacts.Chain, root: Path) -> list[str]:
     _ = root
     errs: list[str] = []
-    if not re.search(r"^Intent:", chain.intent_text, re.M):
+    intent = grammar.strip_code_and_comments(chain.intent_text)
+    if not re.search(r"^Intent:", intent, re.M):
         errs.append("intent.md missing Intent:")
-    if not re.search(r"^Verify:", chain.intent_text, re.M):
+    if not re.search(r"^Verify:", intent, re.M):
         errs.append("intent.md missing Verify:")
     return errs
 
