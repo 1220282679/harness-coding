@@ -20,6 +20,7 @@ Breaking rebuild of `main` from the v2.5.0 baseline into a stdlib, kernel-driven
 - **Assumptions safety baseline**: `Assumptions:` header entries accept optional `[confirmed]` / `[unconfirmed]` and `[risk=safety]` tags; an unconfirmed safety assumption blocks closing. Always-on header validation rejects misplaced header fields, unknown `Method`, unknown `verify[<gate>]`, and unsupported headers in `intent.md`.
 - **Structure conformance**: `--conformance references/` runs 7 checks covering SKILL.md length, flow.toml and predicate keys, prompt frontmatter and required sections, section-sign count, templates, capability contract, and conditional-skill index constraints.
 - **Fixtures**: 18 new fixtures (flow, journal, runner, method modules, assumptions) alongside the unchanged old 17; total 35.
+- **Dogfood chain `specs/v3-kernel`**: the v3.0.0 rebuild recorded as a full chain (`Method: sdd, adr, cdd, bdd`, `Evidence: journal`) with ADR `docs/adr/0001-stdlib-kernel-package.md` and real `--run-gate` records in `evidence.jsonl`.
 
 ### Changed
 

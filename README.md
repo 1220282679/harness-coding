@@ -85,7 +85,7 @@ python scripts/find-skill.py "<query>"                # probe conditional skill 
 - `references/` — contract, flow, methods, conditional skill index, prompts, templates.
 - `scripts/` — three executable entrypoints plus `scripts/hc/` kernel package, and `build-dist.py`.
 - `fixtures/` — regression fixture suites used by the commands below.
-- `specs/` — historical chains kept as validation fixtures.
+- `specs/` — v2 historical chains plus the `v3-kernel` dogfood chain, validated as regression fixtures.
 
 ## Verification
 
