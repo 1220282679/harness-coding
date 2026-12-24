@@ -1,9 +1,0 @@
-{
-  "permissions": {
-    "allow": [
-      "Bash(python scripts/artifact-check.py*)",
-      "Bash(python scripts/derive-report.py*)",
-      "Bash(python scripts/find-skill.py*)"
-    ]
-  }
-}
