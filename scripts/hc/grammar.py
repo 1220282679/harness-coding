@@ -1,0 +1,258 @@
+#!/usr/bin/env python3
+"""Grammar layer for harness-coding v3.
+
+Pure text parsing: the single source for regexes, field names, enums and
+line-level syntax helpers. No I/O, no imports from other hc modules.
+"""
+
+from __future__ import annotations
+
+import re
+
+SLUG_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
+AC_RE = re.compile(r"^\s*-\s*(AC-\d+)(?:\s*\[([^\]]+)\])?\s*:\s*(.*)$", re.M)
+TASK_RE = re.compile(r"^\s*-\s*\[([ x])\]\s*(T\d+)\s*\(([^)]*)\)\s*:(.*)$")
+TASK_LIKE_RE = re.compile(r"^\s*-\s*\[[ x]\]\s*T\d+")
+REVIEW_RE = re.compile(r"^\s*-\s*(R\d+)\s*\[([^\]]+)\]\s*:?(\s*.*)$")
+GATE_NA_RE = re.compile(r"GATE-NA\((\w+)\)")
+OUTPUT_RE = re.compile(r"output:", re.IGNORECASE)
+TDD_NA_RE = re.compile(r"TDD-NA\(\s*([^)]*)\)")
+ADR_LINK_RE = re.compile(r"→\s*(docs/adr/[^\s)]+?\.md)")
+
+RUN_GATES: tuple[str, ...] = ("lint", "format", "type", "test", "contract")
+EXEMPT_GATES: tuple[str, ...] = ("lint", "format", "type", "test")
+METHODS: tuple[str, ...] = ("sdd", "adr", "cdd", "bdd", "tdd")
+LEVELS: tuple[str, ...] = ("blocker", "major", "minor")
+PROFILE_SIGNATURES: tuple[str, ...] = ("spec.md", "intent.md")
+HEAD_FIELDS: tuple[str, ...] = ("Method", "Evidence", "Contract", "Assumptions")
+
+ASSUMPTION_LINE_RE = re.compile(r"^\s*-\s*A\d+\s*(?:\[(confirmed|unconfirmed)\]\s*(?:\[risk=safety\])?)?\s*:\s*(.+)$")
+HEADER_FIELD_RE = re.compile(r"^(Method|Evidence|Contract)\s*:\s*(.*)$")
+HEADER_FIELD_ANY_RE = re.compile(r"^(Method|Evidence|Contract|Assumptions)\s*:")
+
+TASK_ID_RE = re.compile(r"^T\d+$")
+TS_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
+SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+
+JOURNAL_REQUIRED_FIELDS: tuple[tuple[str, type], ...] = (
+    ("ts", str),
+    ("slug", str),
+    ("task", str),
+    ("gate", str),
+    ("cmd", str),
+    ("exit", int),
+    ("out_sha", str),
+    ("head", str),
+)
+
+_CLAUSE_KEY_RE = re.compile(r"^(?:verify:|verify\[[^\]]*\]:|GATE-NA\(|TDD-NA\(|(?i:Output):)")
+
+
+def head_region(text: str) -> str:
+    """Return everything before the first '## ' style heading."""
+    m = re.search(r"^##\s", text, re.M)
+    return text[: m.start()] if m else text
+
+
+def section(text: str, name: str) -> str:
+    """Return the body of a '## <name>' section ('' when absent)."""
+    m = re.search(rf"^## {re.escape(name)}\s*$", text, re.M)
+    if not m:
+        return ""
+    rest = text[m.end() :]
+    nxt = re.search(r"^## ", rest, re.M)
+    body = rest[: nxt.start()] if nxt else rest
+    return body.strip()
+
+
+def without_sections(text: str, names: set[str]) -> str:
+    out: list[str] = []
+    skip: str | None = None
+    for line in text.splitlines():
+        m = re.match(r"^## (.+?)\s*$", line)
+        if m:
+            skip = m.group(1) if m.group(1) in names else None
+            continue
+        if not skip:
+            out.append(line)
+    return "\n".join(out)
+
+
+def without_comments(text: str) -> str:
+    """HTML comments never count as active content."""
+    return re.sub(r"<!--.*?-->", "", text, flags=re.S)
+
+
+def strip_code_blocks(text: str) -> str:
+    """Remove fenced code blocks before structural scans."""
+    return re.sub(r"```.*?```", "", text, flags=re.S)
+
+
+def strip_code_and_comments(text: str) -> str:
+    return strip_code_blocks(without_comments(text))
+
+
+def header_fields(text: str) -> dict[str, str]:
+    """Parse Method/Evidence/Contract fields from the head region only."""
+    fields: dict[str, str] = {}
+    for line in head_region(text).splitlines():
+        m = HEADER_FIELD_RE.match(line)
+        if m and m.group(1) not in fields:
+            fields[m.group(1)] = m.group(2).strip()
+    return fields
+
+
+def misplaced_header_fields(text: str) -> list[str]:
+    """Header-like lines appearing after the first '##' heading."""
+    m = re.search(r"^##\s", text, re.M)
+    if not m:
+        return []
+    body = strip_code_and_comments(text[m.start() :])
+    found: list[str] = []
+    for line in body.splitlines():
+        fm = HEADER_FIELD_ANY_RE.match(line)
+        if fm and fm.group(1) not in found:
+            found.append(fm.group(1))
+    return found
+
+
+def assumption_block(text: str) -> list[str]:
+    """Return the bullet lines of the head-region Assumptions: block.
+
+    Takes the whole document text, internally limits itself to head_region.
+    The block ends at the first non-empty line that does not start with '-'.
+    """
+    head = without_comments(head_region(text))
+    lines = head.splitlines()
+    result: list[str] = []
+    in_block = False
+    for line in lines:
+        stripped = line.strip()
+        if not in_block:
+            if re.match(r"^Assumptions\s*:", line):
+                in_block = True
+            continue
+        if not stripped:
+            continue
+        if stripped.startswith("-"):
+            result.append(stripped)
+        else:
+            break
+    return result
+
+
+def parse_assumption(line: str) -> tuple[str | None, bool, str] | None:
+    """Parse an assumption bullet; None when malformed.
+
+    Returns (status, has_risk_tag, text). [risk=safety] is only valid
+    immediately after [unconfirmed].
+    """
+    m = ASSUMPTION_LINE_RE.match(line)
+    if not m:
+        return None
+    status = m.group(1)
+    risk = "[risk=safety]" in line
+    if risk and status != "unconfirmed":
+        return None
+    return (status, risk, m.group(2))
+
+
+def parse_methods(value: str) -> tuple[list[str], list[str]]:
+    """Split a Method value into (valid unique methods, invalid unique values)."""
+    tokens = [t for t in re.split(r"[,\s]+", value.strip()) if t]
+    valid: list[str] = []
+    invalid: list[str] = []
+    for token in tokens:
+        if token in METHODS:
+            if token not in valid:
+                valid.append(token)
+        elif token not in invalid:
+            invalid.append(token)
+    return valid, invalid
+
+
+def split_clause_segments(tail: str) -> list[str]:
+    """Split a task tail at quote-aware semicolons that precede clause keys."""
+    segments: list[str] = []
+    start = 0
+    i = 0
+    quote: str | None = None
+    n = len(tail)
+    while i < n:
+        ch = tail[i]
+        if quote is not None:
+            if quote == '"' and ch == "\\":
+                i += 2
+                continue
+            if ch == quote:
+                quote = None
+            i += 1
+            continue
+        if ch in ('"', "'"):
+            quote = ch
+            i += 1
+            continue
+        if ch == ";" and _CLAUSE_KEY_RE.match(tail[i + 1 :].lstrip()):
+            segments.append(tail[start:i])
+            start = i + 1
+        i += 1
+    segments.append(tail[start:])
+    return segments
+
+
+def _clean_cmd(cmd: str) -> str:
+    text = cmd.strip()
+    while text.endswith(";"):
+        text = text[:-1].rstrip()
+    return text
+
+
+def parse_verify_clauses(tail: str) -> list[tuple[str | None, str]]:
+    """Extract ordered verify clauses (tag=None means flat verify:)."""
+    clauses: list[tuple[str | None, str]] = []
+    for seg in split_clause_segments(tail):
+        s = seg.strip()
+        flat = re.match(r"^verify\s*:\s*(.*)$", s)
+        if flat:
+            clauses.append((None, _clean_cmd(flat.group(1))))
+            continue
+        tagged = re.match(r"^verify\[([^\]]*)\]\s*:\s*(.*)$", s)
+        if tagged:
+            clauses.append((tagged.group(1).strip(), _clean_cmd(tagged.group(2))))
+    return clauses
+
+
+def verify_command(clauses: list[tuple[str | None, str]], gate: str) -> str | None:
+    """Resolve the command for a gate.
+
+    An explicit matching tag always wins (even when empty, which blocks the
+    flat fallback). The flat verify: clause is only a fallback for test.
+    """
+    for tag, cmd in clauses:
+        if tag == gate:
+            return cmd
+    if gate == "test":
+        for tag, cmd in clauses:
+            if tag is None:
+                return cmd
+    return None
+
+
+def is_task_like(line: str) -> bool:
+    return bool(TASK_LIKE_RE.match(line))
+
+
+def field(text: str, name: str) -> str:
+    m = re.search(rf"^{re.escape(name)}:\s*(.+)$", text, re.M)
+    return m.group(1).strip() if m else ""
+
+
+def adr_links(plan_text: str) -> list[str]:
+    clean = without_comments(plan_text)
+    links: list[str] = []
+    for line in clean.splitlines():
+        if re.match(r"^\s*-\s*AD-\d+\s*:", line):
+            for link in ADR_LINK_RE.findall(line):
+                if link not in links:
+                    links.append(link)
+    return links

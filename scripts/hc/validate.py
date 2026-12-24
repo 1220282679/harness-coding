@@ -1,0 +1,68 @@
+#!/usr/bin/env python3
+"""Full validation combiner: baseline artifacts + journal evidence + ADR links + modules."""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+from hc import artifacts, grammar, journal, modules
+
+ADR_SECTIONS: tuple[str, ...] = ("Status", "Context", "Decision", "Consequences", "Reversal cost")
+
+
+def evidence_errors(chain: artifacts.Chain, records: list[journal.Record] | None = None) -> list[str]:
+    if not chain.declares_journal:
+        return []
+    if records is None:
+        records, _errors = journal.read_records(chain.evidence_path, expected_slug=chain.slug)
+    errs: list[str] = []
+    checked_tasks = sorted((t for t in chain.tasks if t.checked), key=lambda t: int(t.tid[1:]))
+    for task in checked_tasks:
+        task_records = journal.records_for(records, chain.slug, task.tid, "test")
+        if not task_records:
+            errs.append(f"no journal evidence for {task.tid}")
+            continue
+        last = task_records[-1]
+        if last.exit_code != 0:
+            errs.append(f"last journal record failed for {task.tid} (exit={last.exit_code})")
+    return errs
+
+
+def adr_link_errors(chain: artifacts.Chain, root: Path) -> list[str]:
+    if not chain.plan_text:
+        return []
+    errs: list[str] = []
+    for link in grammar.adr_links(chain.plan_text):
+        path = root / link
+        if not path.is_file():
+            errs.append(f"ADR file missing: {link}")
+            continue
+        try:
+            text = path.read_text(encoding="utf-8")
+        except OSError:
+            errs.append(f"ADR file missing: {link}")
+            continue
+        for name in ADR_SECTIONS:
+            if not re.search(rf"^## {re.escape(name)}\s*$", text, re.M):
+                errs.append(f"ADR {link} missing section: {name}")
+    return errs
+
+
+def validate(slug_dir: Path, root: Path) -> list[str]:
+    errs: list[str] = []
+    name = slug_dir.name
+    if not grammar.SLUG_RE.match(name):
+        errs.append(f"{slug_dir.as_posix()}: slug '{name}' must be lowercase kebab-case")
+    chain = artifacts.load_chain(slug_dir)
+    if chain is None:
+        errs.append(f"{slug_dir.as_posix()}: no spec.md (full channel) or intent.md (standard channel) found")
+        return errs
+    errs.extend(artifacts.baseline_errors(chain))
+    if chain.declares_journal:
+        records, journal_errs = journal.read_records(chain.evidence_path, expected_slug=chain.slug)
+        errs.extend(journal_errs)
+        errs.extend(evidence_errors(chain, records))
+    errs.extend(adr_link_errors(chain, root))
+    errs.extend(modules.module_errors(chain, root))
+    return errs

@@ -1,0 +1,115 @@
+#!/usr/bin/env python3
+"""On-demand traceable view (stdout only, never persisted)."""
+
+from __future__ import annotations
+
+import argparse
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+from hc import grammar, journal
+
+BASE_CANDIDATES = ("origin/main", "origin/master", "main", "master")
+
+
+def git(*args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(["git", *args], capture_output=True, text=True, check=False)
+
+
+def pick_base() -> str | None:
+    for ref in BASE_CANDIDATES:
+        if git("rev-parse", "--verify", "--quiet", ref).returncode == 0:
+            return ref
+    return None
+
+
+def read(path: Path) -> str:
+    return path.read_text(encoding="utf-8") if path.exists() else ""
+
+
+def _render_journal(d: Path, spec_text: str) -> list[str]:
+    if grammar.header_fields(spec_text).get("Evidence", "") != "journal":
+        return []
+    records, errors = journal.read_records(d / "evidence.jsonl", expected_slug=d.name)
+    if not records and not errors:
+        return ["(no journal records)"]
+    invalid_lines: set[int] = set()
+    for err in errors:
+        m = re.search(r"line (\d+):", err)
+        if m:
+            invalid_lines.add(int(m.group(1)))
+    lines: list[str] = []
+    for record in records:
+        lines.append(
+            f"- {record.task} {record.gate} exit={record.exit_code} "
+            f"head={record.head} {record.ts} out_sha={record.out_sha[:12]}"
+        )
+    placeholders = [f"- (invalid record: line {n})" for n in sorted(invalid_lines)]
+    return lines + placeholders if lines else (placeholders or ["(no journal records)"])
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description="on-demand traceable view (stdout only, never persisted)")
+    ap.add_argument("task_dir", help="specs/<slug> directory (spec/plan/tasks or intent)")
+    ap.add_argument("--base", help="base ref for the diff (default: merge-base with main/master)")
+    args = ap.parse_args(argv)
+
+    d = Path(args.task_dir)
+    if not d.is_dir():
+        print(f"error: task directory not found: {d}", file=sys.stderr)
+        return 1
+
+    spec = read(d / "spec.md")
+    intent = read(d / "intent.md")
+    tasks_path = d / "tasks.md"
+    using_intent = not tasks_path.exists()
+    tasks = read(tasks_path) or intent
+
+    print(f"# Traceable view: {d.name}")
+    print("\n## Requirement")
+    req = grammar.field(spec, "Requirement") or grammar.field(intent, "Intent")
+    print(f"- {req or '(not found)'}")
+
+    print("\n## Change List")
+    base = args.base or pick_base()
+    mb = git("merge-base", "HEAD", base) if base else None
+    if mb and mb.returncode == 0:
+        stat = git("diff", "--stat", (mb.stdout or "").strip())
+        body = (stat.stdout or "").strip() or "(no code changes)"
+        print(body)
+    else:
+        print("(no base ref found, diff skipped -- pass --base <ref> to enable)")
+
+    print("\n## Verification Results")
+    task_lines = [line.strip() for line in tasks.splitlines() if grammar.is_task_like(line)]
+    if not task_lines and using_intent:
+        verify = grammar.field(intent, "Verify")
+        if verify:
+            task_lines.append(f"intent verify: {verify}")
+        for line in grammar.section(intent, "Intent Additions").splitlines():
+            stripped = line.strip()
+            if stripped.startswith("- "):
+                task_lines.append(f"intent addition: {stripped[2:]}")
+    if task_lines:
+        for line in task_lines:
+            print(f"- {line}")
+    else:
+        print("- (no task entries)")
+
+    print("\n## Remaining Risks (Deferred)")
+    deferred = grammar.section(tasks, "Deferred")
+    print(deferred or "- none")
+
+    journal_lines = _render_journal(d, spec)
+    if journal_lines:
+        print("\n## Journal Evidence")
+        for line in journal_lines:
+            print(line)
+
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

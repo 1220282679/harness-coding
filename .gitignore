@@ -1,9 +1,8 @@
 # Claude Code machine-local settings (per-session permission grants) —
-# not part of the skill bundle (see README).
+# not part of the skill bundle (see README). Users configure their own host.
 .claude/settings.local.json
 
-# v1-era runtime reports (harness-reports/), archived and unmigrated by
-# design (SDD-REFACTOR-DESIGN §"No backward-compatible migration"); keep
+# v1-era local runtime reports (harness-reports/), unused by v3; keep
 # until confirmed every local copy is disposable
 harness-reports/
 
