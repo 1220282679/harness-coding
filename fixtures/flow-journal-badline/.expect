@@ -1,0 +1,8 @@
+flow
+profile=full
+node=execute
+next=none
+exit=1
+err=evidence.jsonl line 1: invalid JSON
+err=no journal evidence for T1
+prompt=references/prompts/stage-execute.md

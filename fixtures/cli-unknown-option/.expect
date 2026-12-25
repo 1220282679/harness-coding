@@ -1,0 +1,5 @@
+cli
+args=--fixturs specs
+exit=2
+err=unknown option: --fixturs
+err=usage: artifact-check.py

@@ -42,6 +42,7 @@ suggest: none
 - When a node is blocked, `blockers:` is a header line followed by `- <reason>` lines; `next` is `none` and the exit code is 1.
 - A `close` failure lists every validation error and appends `validation failed: <n> error(s)`.
 - `suggest:` is a read-only list joined by `; ` and is always the last line. It never changes the exit code; ignore it when it does not help. Current hints cover a missing `plan.md`, missing `tasks.md`, task file without task lines, missing or empty `Approach:`, and an unconfirmed safety assumption; a missing or empty `Approach:` also blocks the plan node and close.
+- CLI usage errors (unknown options, extra arguments, wrong argument counts) print an `error:` line and the usage line on stderr and exit 2; validate mode accepts only positional specs directories.
 
 `python scripts/artifact-check.py --next specs/<slug>` answers "what can be done next?" with exactly three lines:
 
@@ -69,7 +70,7 @@ Tasks are lines such as:
 - A checked task must carry `Output:` evidence. Evidence is pasted command output, never memory.
 - `verify[<gate>]:` registers a gate-specific command for `lint`, `format`, `type`, `test`, or `contract`. A flat `verify:` registers the `test` gate. An explicit empty `verify[test]:` counts as registered with no command and never falls back.
 - `GATE-NA(<gate>)` may exempt `lint`, `format`, `type`, or `test`, never `contract`. Declare every exemption under `## Gate Exemptions` with a reason and scope; validation checks that use and declaration pair. A non-applicable gate is never silently skipped.
-- `--migrate` is a legacy remediation scan: it matches `GATE-NA(<gate>)` anywhere in `tasks.md` or `intent.md` outside `Deferred`/`Review` (including prose), adds missing declarations under `## Gate Exemptions`, and prefers `spec.md` when both shapes exist. Validation itself counts only clause positions, so use migration only for pre-v3 chains.
+- `--migrate` is a legacy remediation scan: it matches `GATE-NA(<gate>)` anywhere in `tasks.md` or `intent.md` outside `Deferred`/`Review` (including prose), adds missing declarations under `## Gate Exemptions` while preserving each file's existing line endings (LF or CRLF), and prefers `spec.md` when both shapes exist. Validation itself counts only clause positions, so use migration only for pre-v3 chains.
 - Quoted semicolons do not end a command (`python -c "import sys; print('ok')"` is one command); an unquoted `;` followed by a known clause key starts the next clause.
 
 ## Optional evidence journal
@@ -92,7 +93,7 @@ The runner executes the registered command in the caller's current working direc
 
 Exit codes: 0 when the command exit code is 0, 1 when the command fails or times out (timeout records exit 124), and 2 for usage or registration errors. The printed line includes `out_sha` (first 12 chars) and the journal path relative to the current directory.
 
-Validation of a journal chain requires each checked task to have a `gate=test` record whose latest exit code is 0. Only `gate=test` records count as task evidence; other gates are trace only. Schema errors are reported per line and never crash validation; the report shows `- (invalid record: line <n>)` for bad lines, and the flow projection treats bad records as absent. `head` is trace information only, not a freshness gate.
+Validation of a journal chain requires each checked task to have a `gate=test` record whose latest exit code is 0. Only `gate=test` records count as task evidence; other gates are trace only. Schema errors are reported per line and never crash validation; the report shows `- (invalid record: line <n>)` for bad lines, and the flow execute projection surfaces schema errors as blockers while treating bad records as absent. `head` is trace information only, not a freshness gate.
 
 ## Assumptions and confirmation
 

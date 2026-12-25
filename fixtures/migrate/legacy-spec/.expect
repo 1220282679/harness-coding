@@ -1,3 +1,4 @@
 migrate
 gates=test
+eol=lf
 pass

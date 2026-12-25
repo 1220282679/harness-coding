@@ -1,0 +1,5 @@
+cli
+args=specs --bogus
+exit=2
+err=unknown option: --bogus
+err=usage: artifact-check.py

@@ -153,21 +153,57 @@ def run_fixtures(fixtures_dir: Path) -> int:
     if not fixtures_dir.is_dir():
         print(f"FAIL: fixtures directory not found: {fixtures_dir}")
         return 3
+    cases = sorted(p for p in fixtures_dir.iterdir() if p.is_dir())
+    if not cases:
+        print(f"FAIL: no fixture cases under {fixtures_dir}")
+        return 3
+    allowed = {"query", "exit", "drift"}
     ok = True
-    for case in sorted(p for p in fixtures_dir.iterdir() if p.is_dir()):
+    for case in cases:
         expect: dict[str, str] = {}
+        errors: list[str] = []
         exp_file = case / ".expect"
-        if exp_file.exists():
+        if not exp_file.is_file():
+            errors.append("missing .expect file")
+        else:
             try:
                 exp_text = exp_file.read_text(encoding="utf-8", errors="replace")
-            except OSError:
-                exp_text = ""
-            for line in exp_text.splitlines():
-                if "=" in line:
-                    k, v = line.split("=", 1)
-                    expect[k.strip()] = v.strip()
-        roots = [str(d) for d in sorted(case.iterdir()) if d.is_dir()]
+            except OSError as exc:
+                errors.append(f"cannot read .expect: {exc}")
+            else:
+                for raw in exp_text.splitlines():
+                    line = raw.strip()
+                    if not line:
+                        continue
+                    if "=" not in line:
+                        errors.append(f"unrecognized .expect line: {line!r}")
+                        continue
+                    key, val = line.split("=", 1)
+                    key = key.strip()
+                    val = val.strip()
+                    if key not in allowed:
+                        errors.append(f"unknown .expect key '{key}'")
+                    elif key in expect:
+                        errors.append(f"duplicate .expect key '{key}'")
+                    else:
+                        expect[key] = val
+        want_exit = -1
+        if "exit" in expect:
+            try:
+                want_exit = int(expect["exit"])
+            except ValueError:
+                errors.append(f"invalid .expect value for 'exit': {expect['exit']!r} (expected an integer)")
+        elif not errors:
+            errors.append("missing required .expect key 'exit'")
+        want_drift = expect.get("drift", "none")
+        if want_drift not in ("warn", "none"):
+            errors.append(f"invalid .expect value for 'drift': {want_drift!r} (expected 'warn' or 'none')")
+        if errors:
+            ok = False
+            print(f"FAIL: {case.name} (malformed .expect: {'; '.join(errors)})")
+            continue
         query = expect.get("query", FIXTURE_QUERY)
+        roots = [str(d) for d in sorted(case.iterdir()) if d.is_dir()]
         library, _ = scan_roots(roots)
         warns = drift_warnings(library)
         if not library:
@@ -176,8 +212,6 @@ def run_fixtures(fixtures_dir: Path) -> int:
             code = 0
         else:
             code = 1
-        want_exit = int(expect.get("exit", -1))
-        want_drift = expect.get("drift", "none")
         got_drift = "warn" if warns else "none"
         passed = code == want_exit and got_drift == want_drift
         ok = ok and passed

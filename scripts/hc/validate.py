@@ -14,9 +14,10 @@ ADR_SECTIONS: tuple[str, ...] = ("Status", "Context", "Decision", "Consequences"
 def evidence_errors(chain: artifacts.Chain, records: list[journal.Record] | None = None) -> list[str]:
     if not chain.declares_journal:
         return []
-    if records is None:
-        records, _errors = journal.read_records(chain.evidence_path, expected_slug=chain.slug)
     errs: list[str] = []
+    if records is None:
+        records, journal_errs = journal.read_records(chain.evidence_path, expected_slug=chain.slug)
+        errs.extend(journal_errs)
     checked_tasks = sorted((t for t in chain.tasks if t.checked), key=lambda t: int(t.tid[1:]))
     for task in checked_tasks:
         task_records = journal.records_for(records, chain.slug, task.tid, "test")

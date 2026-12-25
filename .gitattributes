@@ -1,3 +1,4 @@
 * text=auto eol=lf
+fixtures/migrate/eol-crlf/** -text -eol whitespace=-trailing-space
 *.png binary
 *.ico binary

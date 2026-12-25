@@ -76,6 +76,21 @@ def _read(path: Path) -> str:
         return ""
 
 
+def _read_preserving_eol(path: Path) -> str:
+    if not path.is_file():
+        return ""
+    try:
+        with path.open("r", encoding="utf-8", errors="replace", newline="") as fh:
+            return fh.read()
+    except OSError:
+        return ""
+
+
+def _write_preserving_eol(path: Path, text: str) -> None:
+    with path.open("w", encoding="utf-8", newline="") as fh:
+        fh.write(text)
+
+
 def load_chain(slug_dir: Path) -> Chain | None:
     spec_path = slug_dir / "spec.md"
     intent_path = slug_dir / "intent.md"
@@ -497,9 +512,9 @@ def migrate_chain(d: Path, dry_run: bool = False) -> list[str]:
     names = {p.name for p in d.iterdir() if p.is_file()}
     if "spec.md" in names:
         spec_path = d / "spec.md"
-        spec = _read(spec_path)
+        spec = _read_preserving_eol(spec_path)
         if "tasks.md" in names:
-            tasks = _read(d / "tasks.md")
+            tasks = _read_preserving_eol(d / "tasks.md")
             spec_used, spec_unknown = undeclared_gate_uses(tasks, grammar.section(spec, "Gate Exemptions"))
             used |= spec_used
             unknown |= spec_unknown
@@ -510,10 +525,10 @@ def migrate_chain(d: Path, dry_run: bool = False) -> list[str]:
                 f"{d.as_posix()}: SKIPPED unknown gate GATE-NA({gate}) (cannot migrate; validator still errors)"
             )
         if used and not dry_run:
-            spec_path.write_text(_add_declarations(spec, used), encoding="utf-8")
+            _write_preserving_eol(spec_path, _add_declarations(spec, used))
     elif "intent.md" in names:
         path = d / "intent.md"
-        text = _read(path)
+        text = _read_preserving_eol(path)
         used, unknown = undeclared_gate_uses(text, grammar.section(text, "Gate Exemptions"))
         if used:
             actions.append(f"{d.as_posix()}: intent declares {', '.join(f'GATE-NA({g})' for g in sorted(used))}")
@@ -522,5 +537,5 @@ def migrate_chain(d: Path, dry_run: bool = False) -> list[str]:
                 f"{d.as_posix()}: SKIPPED unknown gate GATE-NA({gate}) (cannot migrate; validator still errors)"
             )
         if used and not dry_run:
-            path.write_text(_add_declarations(text, used), encoding="utf-8")
+            _write_preserving_eol(path, _add_declarations(text, used))
     return actions

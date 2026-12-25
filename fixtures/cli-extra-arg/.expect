@@ -1,0 +1,5 @@
+cli
+args=--fixtures missing-dir --bogus
+exit=2
+err=--fixtures expects exactly one directory
+err=usage: artifact-check.py

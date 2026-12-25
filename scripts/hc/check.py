@@ -17,21 +17,93 @@ from hc import artifacts, conformance, flow, gates, report, validate
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 
+USAGE = (
+    "usage: artifact-check.py <specs_dir>... | --fixtures <dir> | --migrate <specs_dir>... [--dry-run] "
+    "| --flow <slug_dir> | --next <slug_dir> | --run-gate <slug_dir> <T-id> <gate> "
+    "| --conformance <references_dir> | --migrate-fixtures <dir>"
+)
+
+
+def _usage_error(message: str) -> int:
+    print(f"error: {message}", file=sys.stderr)
+    print(USAGE, file=sys.stderr)
+    return 2
+
+
+def _eol_style(data: bytes) -> str:
+    crlf = data.count(b"\r\n")
+    lf = data.count(b"\n") - crlf
+    if crlf and lf:
+        return "mixed"
+    if crlf:
+        return "crlf"
+    return "lf"
+
 
 def _expect_lines(path: Path) -> list[str]:
     return [line.strip() for line in path.read_text(encoding="utf-8", errors="replace").splitlines() if line.strip()]
 
 
-def _run_flow_fixture(case: Path) -> tuple[bool, str]:
+def _parse_expect(case: Path, allowed_keys: set[str]) -> tuple[dict[str, str], list[str], list[str], list[str]]:
+    """Parse a kind-headed .expect file strictly.
+
+    Returns (kv, out_substrings, err_substrings, errors). Unknown keys,
+    unrecognized lines, and duplicate single-valued keys are errors.
+    """
     lines = _expect_lines(case / ".expect")
     expected: dict[str, str] = {}
-    want_errs: list[str] = []
+    outs: list[str] = []
+    errs: list[str] = []
+    errors: list[str] = []
+    if not lines:
+        return expected, outs, errs, ["empty .expect file"]
+    allowed = ", ".join(sorted(allowed_keys)) or "none"
     for line in lines[1:]:
+        if line.startswith("out="):
+            if "out" not in allowed_keys:
+                errors.append(f"unknown .expect key 'out' (allowed: {allowed})")
+            else:
+                outs.append(line[len("out=") :])
+            continue
         if line.startswith("err="):
-            want_errs.append(line[len("err=") :])
-        elif "=" in line:
-            key, val = line.split("=", 1)
-            expected[key.strip()] = val.strip()
+            if "err" not in allowed_keys:
+                errors.append(f"unknown .expect key 'err' (allowed: {allowed})")
+            else:
+                errs.append(line[len("err=") :])
+            continue
+        if "=" not in line:
+            errors.append(f"unrecognized .expect line: {line!r}")
+            continue
+        key, val = line.split("=", 1)
+        key = key.strip()
+        val = val.strip()
+        if key not in allowed_keys:
+            errors.append(f"unknown .expect key '{key}' (allowed: {allowed})")
+        elif key in expected:
+            errors.append(f"duplicate .expect key '{key}'")
+        else:
+            expected[key] = val
+    return expected, outs, errs, errors
+
+
+def _int_value(expected: dict[str, str], key: str, errors: list[str]) -> int | None:
+    raw = expected.get(key)
+    if raw is None:
+        return None
+    try:
+        return int(raw)
+    except ValueError:
+        errors.append(f"invalid .expect value for '{key}': {raw!r} (expected an integer)")
+        return None
+
+
+def _run_flow_fixture(case: Path) -> tuple[bool, str]:
+    expected, _outs, want_errs, parse_errors = _parse_expect(
+        case, {"profile", "node", "next", "suggest", "prompt", "exit", "err"}
+    )
+    want_exit = _int_value(expected, "exit", parse_errors)
+    if parse_errors:
+        return False, "; ".join(parse_errors)
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp) / case.name
         shutil.copytree(case, work)
@@ -69,8 +141,8 @@ def _run_flow_fixture(case: Path) -> tuple[bool, str]:
         details: list[str] = []
         for key, want in expected.items():
             if key == "exit":
-                if got_exit != int(want):
-                    details.append(f"exit={got_exit} want {want}")
+                if want_exit is not None and got_exit != want_exit:
+                    details.append(f"exit={got_exit} want {want_exit}")
             elif actual.get(key) != want:
                 details.append(f"{key}={actual.get(key)} want {want}")
         for want in want_errs:
@@ -80,15 +152,15 @@ def _run_flow_fixture(case: Path) -> tuple[bool, str]:
 
 
 def _run_gate_fixture(case: Path) -> tuple[bool, str]:
-    lines = _expect_lines(case / ".expect")
-    expected: dict[str, str] = {}
-    want_errs: list[str] = []
-    for line in lines[1:]:
-        if line.startswith("err="):
-            want_errs.append(line[len("err=") :])
-        elif "=" in line:
-            key, val = line.split("=", 1)
-            expected[key.strip()] = val.strip()
+    expected, _outs, want_errs, parse_errors = _parse_expect(case, {"task", "gate", "exit", "records", "err"})
+    if not expected.get("task"):
+        parse_errors.append("missing required .expect key 'task'")
+    if not expected.get("gate"):
+        parse_errors.append("missing required .expect key 'gate'")
+    want_exit = _int_value(expected, "exit", parse_errors)
+    want_records = _int_value(expected, "records", parse_errors)
+    if parse_errors:
+        return False, "; ".join(parse_errors)
     task_id = expected.get("task", "")
     gate = expected.get("gate", "")
     with tempfile.TemporaryDirectory() as tmp:
@@ -112,33 +184,15 @@ def _run_gate_fixture(case: Path) -> tuple[bool, str]:
                 evidence_text = ""
             records = len([line for line in evidence_text.splitlines() if line.strip()])
         details: list[str] = []
-        want_exit = expected.get("exit")
-        if want_exit is not None and got_exit != int(want_exit):
+        if want_exit is not None and got_exit != want_exit:
             details.append(f"exit={got_exit} want {want_exit}")
-        want_records = expected.get("records")
-        if want_records is not None and records != int(want_records):
+        if want_records is not None and records != want_records:
             details.append(f"records={records} want {want_records}")
         output = out_buf.getvalue() + err_buf.getvalue()
         for want in want_errs:
             if want not in output:
                 details.append(f"missing output substring: {want}")
         return not details, "; ".join(details)
-
-
-def _parse_kv_expect(case: Path) -> tuple[dict[str, str], list[str], list[str]]:
-    lines = _expect_lines(case / ".expect")
-    expected: dict[str, str] = {}
-    outs: list[str] = []
-    errs: list[str] = []
-    for line in lines[1:]:
-        if line.startswith("out="):
-            outs.append(line[len("out=") :])
-        elif line.startswith("err="):
-            errs.append(line[len("err=") :])
-        elif "=" in line:
-            key, val = line.split("=", 1)
-            expected[key.strip()] = val.strip()
-    return expected, outs, errs
 
 
 def _slug_dir(work: Path) -> Path | None:
@@ -148,7 +202,10 @@ def _slug_dir(work: Path) -> Path | None:
 
 
 def _run_next_fixture(case: Path) -> tuple[bool, str]:
-    expected, _outs, _errs = _parse_kv_expect(case)
+    expected, _outs, _errs, parse_errors = _parse_expect(case, {"task", "verify", "open_blocking", "exit"})
+    want_exit = _int_value(expected, "exit", parse_errors)
+    if parse_errors:
+        return False, "; ".join(parse_errors)
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp) / case.name
         shutil.copytree(case, work)
@@ -168,15 +225,18 @@ def _run_next_fixture(case: Path) -> tuple[bool, str]:
         actual[key] = value
     for key, want in expected.items():
         if key == "exit":
-            if got_exit != int(want):
-                details.append(f"exit={got_exit} want {want}")
-        elif key in actual and actual[key] != want:
-            details.append(f"{key}={actual[key]!r} want {want!r}")
+            if want_exit is not None and got_exit != want_exit:
+                details.append(f"exit={got_exit} want {want_exit}")
+        elif actual.get(key) != want:
+            details.append(f"{key}={actual.get(key)!r} want {want!r}")
     return not details, "; ".join(details)
 
 
 def _run_report_fixture(case: Path) -> tuple[bool, str]:
-    expected, outs, errs = _parse_kv_expect(case)
+    expected, outs, errs, parse_errors = _parse_expect(case, {"exit", "out", "err"})
+    want_exit = _int_value(expected, "exit", parse_errors)
+    if parse_errors:
+        return False, "; ".join(parse_errors)
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp) / case.name
         shutil.copytree(case, work)
@@ -190,8 +250,7 @@ def _run_report_fixture(case: Path) -> tuple[bool, str]:
         output = out_buf.getvalue()
         err_output = err_buf.getvalue()
     details: list[str] = []
-    want_exit = expected.get("exit")
-    if want_exit is not None and got_exit != int(want_exit):
+    if want_exit is not None and got_exit != want_exit:
         details.append(f"exit={got_exit} want {want_exit}")
     for want in outs:
         if want not in output:
@@ -207,10 +266,18 @@ def _snapshot(root: Path) -> dict[str, bytes]:
 
 
 def _run_cli_fixture(case: Path) -> tuple[bool, str]:
-    expected, outs, errs = _parse_kv_expect(case)
+    expected, outs, errs, parse_errors = _parse_expect(case, {"args", "exit", "out", "err", "unchanged"})
+    want_exit = _int_value(expected, "exit", parse_errors)
+    want_unchanged = expected.get("unchanged")
+    if want_unchanged is not None and want_unchanged not in ("0", "1"):
+        parse_errors.append(f"invalid .expect value for 'unchanged': {want_unchanged!r} (expected '0' or '1')")
+    if "args" not in expected:
+        parse_errors.append("missing required .expect key 'args'")
+    if parse_errors:
+        return False, "; ".join(parse_errors)
     args = shlex.split(expected.get("args", ""))
     if not args:
-        return False, "cli fixture missing args="
+        return False, "cli fixture has empty args="
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp) / case.name
         shutil.copytree(case, work)
@@ -227,8 +294,7 @@ def _run_cli_fixture(case: Path) -> tuple[bool, str]:
         )
         changed = before is not None and _snapshot(work) != before
     details: list[str] = []
-    want_exit = expected.get("exit")
-    if want_exit is not None and proc.returncode != int(want_exit):
+    if want_exit is not None and proc.returncode != want_exit:
         details.append(f"exit={proc.returncode} want {want_exit}")
     if changed:
         details.append("files changed although unchanged=1 was expected")
@@ -243,7 +309,10 @@ def _run_cli_fixture(case: Path) -> tuple[bool, str]:
 
 
 def _run_conformance_fixture(case: Path) -> tuple[bool, str]:
-    expected, outs, errs = _parse_kv_expect(case)
+    expected, outs, errs, parse_errors = _parse_expect(case, {"exit", "out", "err"})
+    want_exit = _int_value(expected, "exit", parse_errors)
+    if parse_errors:
+        return False, "; ".join(parse_errors)
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp) / case.name
         work.mkdir(parents=True)
@@ -261,8 +330,7 @@ def _run_conformance_fixture(case: Path) -> tuple[bool, str]:
             got_exit = conformance.run(work / "references")
         output = buf.getvalue()
     details: list[str] = []
-    want_exit = expected.get("exit")
-    if want_exit is not None and got_exit != int(want_exit):
+    if want_exit is not None and got_exit != want_exit:
         details.append(f"exit={got_exit} want {want_exit}")
     for want in outs:
         if want not in output:
@@ -322,7 +390,12 @@ def run_fixtures(fixdir: str) -> int:
             print(f"[FAIL] fixture {case.name}: unknown .expect type {kind!r}")
             failures.append(case.name)
             continue
-        want_errs = [e[len("err=") :] for e in lines[1:] if e.startswith("err=")]
+        allowed = {"err"} if kind == "fail" else set()
+        _expected, _outs, want_errs, parse_errors = _parse_expect(case, allowed)
+        if parse_errors:
+            print(f"[FAIL] fixture {case.name}: malformed .expect: {'; '.join(parse_errors)}")
+            failures.append(case.name)
+            continue
         specs = case / "specs"
         errs: list[str] = []
         if specs.is_dir():
@@ -370,22 +443,68 @@ def run_migrate_fixtures(fixdir: str) -> int:
         if not lines or lines[0] != "migrate":
             print(f"[SKIP] {case.name}: not a migrate fixture")
             continue
-        want_gates = set(
-            g for g in next((e[len("gates=") :] for e in lines if e.startswith("gates=")), "").split(",") if g
-        )
+        want_gates: set[str] | None = None
+        want_eol: str | None = None
+        want_pass = False
+        parse_errors: list[str] = []
+        for line in lines[1:]:
+            if line == "pass":
+                if want_pass:
+                    parse_errors.append("duplicate 'pass' line")
+                want_pass = True
+            elif line.startswith("gates="):
+                if want_gates is not None:
+                    parse_errors.append("duplicate 'gates=' line")
+                else:
+                    want_gates = {g for g in line[len("gates=") :].split(",") if g}
+            elif line.startswith("eol="):
+                if want_eol is not None:
+                    parse_errors.append("duplicate 'eol=' line")
+                else:
+                    eol_val = line[len("eol=") :]
+                    if eol_val not in ("lf", "crlf"):
+                        parse_errors.append(f"invalid eol= value {eol_val!r} (expected 'lf' or 'crlf')")
+                    else:
+                        want_eol = eol_val
+            else:
+                parse_errors.append(f"unknown migrate .expect line: {line!r}")
+        if want_gates is None:
+            parse_errors.append("missing 'gates=' line")
+        if not want_pass:
+            parse_errors.append("missing 'pass' line")
+        if parse_errors:
+            print(f"[FAIL] migrate fixture {case.name}: malformed .expect: {'; '.join(parse_errors)}")
+            failures.append(case.name)
+            continue
+        expected_gates = want_gates if want_gates is not None else set()
         with tempfile.TemporaryDirectory() as tmp:
             work = Path(tmp) / case.name
             shutil.copytree(case, work)
             specs = work / "specs"
             chains = sorted(p for p in specs.iterdir() if p.is_dir()) if specs.is_dir() else []
+            before_eol = (
+                {p.relative_to(work): _eol_style(p.read_bytes()) for p in specs.rglob("*") if p.is_file()}
+                if specs.is_dir()
+                else {}
+            )
             actions = [a for td in chains for a in artifacts.migrate_chain(td)]
             got_gates = set(re.findall(r"GATE-NA\((\w+)\)", " ".join(actions)))
             errs = [e for td in chains for e in validate.validate(td, work)]
             rerun = [a for td in chains for a in artifacts.migrate_chain(td)]
-        ok = got_gates == want_gates and not errs and not rerun
+            eol_errors: list[str] = []
+            if specs.is_dir():
+                for fpath in sorted(p for p in specs.rglob("*") if p.is_file()):
+                    rel = fpath.relative_to(work)
+                    after = _eol_style(fpath.read_bytes())
+                    before = before_eol.get(rel)
+                    if before is not None and after != before:
+                        eol_errors.append(f"{rel.as_posix()}: EOL changed from {before} to {after}")
+                    if want_eol is not None and after != want_eol:
+                        eol_errors.append(f"{rel.as_posix()}: EOL is {after}, expected {want_eol}")
+        ok = got_gates == expected_gates and not errs and not rerun and not eol_errors
         print(
             f"[{'PASS' if ok else 'FAIL'}] migrate fixture {case.name} "
-            f"(expect gates {sorted(want_gates) or '[]'}, got {sorted(got_gates) or '[]'})"
+            f"(expect gates {sorted(expected_gates) or '[]'}, got {sorted(got_gates) or '[]'})"
         )
         for a in actions:
             print(f"       - {a}")
@@ -393,6 +512,8 @@ def run_migrate_fixtures(fixdir: str) -> int:
             print(f"       - validation error after migration: {e}")
         if rerun:
             print(f"       - NOT idempotent: second pass still changed {len(rerun)} thing(s)")
+        for e in eol_errors:
+            print(f"       - EOL check failed: {e}")
         if ok:
             matched += 1
         else:
@@ -433,30 +554,27 @@ def _run_validate(args: list[str]) -> int:
 
 
 def main(argv: list[str]) -> int:
-    if "--fixtures" in argv:
-        i = argv.index("--fixtures")
-        if i + 1 >= len(argv):
-            print("usage: artifact-check.py --fixtures <dir>")
-            return 1
-        return run_fixtures(argv[i + 1])
-    if "--migrate-fixtures" in argv:
-        i = argv.index("--migrate-fixtures")
-        if i + 1 >= len(argv):
-            print("usage: artifact-check.py --migrate-fixtures <dir>")
-            return 1
-        return run_migrate_fixtures(argv[i + 1])
-    if "--conformance" in argv:
-        i = argv.index("--conformance")
-        if i + 1 >= len(argv):
-            print("usage: artifact-check.py --conformance <references_dir>")
-            return 1
-        return conformance.run(Path(argv[i + 1]))
-    if "--flow" in argv:
-        i = argv.index("--flow")
-        if i + 1 >= len(argv):
-            print("usage: artifact-check.py --flow <slug_dir>")
-            return 1
-        slug_dir = Path(argv[i + 1])
+    if not argv:
+        print(USAGE, file=sys.stderr)
+        return 2
+    mode = argv[0]
+    rest = argv[1:]
+    if mode == "--fixtures":
+        if len(rest) != 1:
+            return _usage_error("--fixtures expects exactly one directory")
+        return run_fixtures(rest[0])
+    if mode == "--migrate-fixtures":
+        if len(rest) != 1:
+            return _usage_error("--migrate-fixtures expects exactly one directory")
+        return run_migrate_fixtures(rest[0])
+    if mode == "--conformance":
+        if len(rest) != 1:
+            return _usage_error("--conformance expects exactly one references directory")
+        return conformance.run(Path(rest[0]))
+    if mode == "--flow":
+        if len(rest) != 1:
+            return _usage_error("--flow expects exactly one slug directory")
+        slug_dir = Path(rest[0])
         try:
             proj = flow.project(slug_dir, Path.cwd())
         except flow.FlowConfigError as exc:
@@ -467,12 +585,10 @@ def main(argv: list[str]) -> int:
             return 1
         print(flow.render_flow(proj))
         return proj.exit_code
-    if "--next" in argv:
-        i = argv.index("--next")
-        if i + 1 >= len(argv):
-            print("usage: artifact-check.py --next <slug_dir>")
-            return 1
-        slug_dir = Path(argv[i + 1])
+    if mode == "--next":
+        if len(rest) != 1:
+            return _usage_error("--next expects exactly one slug directory")
+        slug_dir = Path(rest[0])
         if artifacts.load_chain(slug_dir) is None:
             print("no artifacts found (no spec.md or intent.md to project)", file=sys.stderr)
         try:
@@ -483,19 +599,22 @@ def main(argv: list[str]) -> int:
         for line in lines:
             print(line)
         return code
-    if "--run-gate" in argv:
-        i = argv.index("--run-gate")
-        rest = argv[i + 1 :]
-        if len(rest) < 3:
-            print("usage: artifact-check.py --run-gate <slug_dir> <T-id> <gate>")
-            return 2
+    if mode == "--run-gate":
+        if len(rest) != 3:
+            return _usage_error("--run-gate expects <slug_dir> <T-id> <gate>")
         return gates.run_gate(Path(rest[0]), rest[1], rest[2], Path.cwd())
-    if "--migrate" in argv:
-        dry_run = "--dry-run" in argv
-        dirs = [a for a in argv if a not in ("--migrate", "--dry-run")]
+    if mode == "--migrate":
+        dry_run = False
+        dirs: list[str] = []
+        for arg in rest:
+            if arg == "--dry-run":
+                dry_run = True
+            elif arg.startswith("-"):
+                return _usage_error(f"unknown option: {arg}")
+            else:
+                dirs.append(arg)
         if not dirs:
-            print("usage: artifact-check.py --migrate <specs_dir>... [--dry-run]")
-            return 1
+            return _usage_error("--migrate expects at least one specs directory")
         missing = [arg for arg in dirs if not Path(arg).is_dir()]
         if missing:
             for arg in missing:
@@ -515,13 +634,11 @@ def main(argv: list[str]) -> int:
         else:
             print("nothing to migrate (all chains already declare their GATE-NA usages)")
         return 0
-    if not argv:
-        print(
-            "usage: artifact-check.py <specs_dir>... | --fixtures <dir> | --migrate <specs_dir>... [--dry-run] "
-            "| --flow <slug_dir> | --next <slug_dir> | --run-gate <slug_dir> <T-id> <gate> "
-            "| --conformance <references_dir>"
-        )
-        return 1
+    if mode.startswith("-"):
+        return _usage_error(f"unknown option: {mode}")
+    for arg in argv:
+        if arg.startswith("-"):
+            return _usage_error(f"unknown option: {arg}")
     return _run_validate(argv)
 
 
