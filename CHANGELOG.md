@@ -98,7 +98,7 @@ Breaking rebuild of `main` from the v2.5.0 baseline into a stdlib, kernel-driven
 - **`GATE-NA` scope unified across validation and migration**: gate-use scanning excludes `## Deferred`, `## Review`, and `## Intent Additions` in both validation and `--migrate`, matching task-line scope. Coverage: `intent-additions-gate-na`.
 - **Transactional distribution build**: `build-dist.py` stages and verifies the bundle in a hidden sibling directory before swapping it into place, writes the zip to a hidden temp file and replaces it only after the bundle commits, and restores the previous bundle/zip on any failure; an absent `--out` directory left empty by a failed build is removed too. Artifact fixture cases: 86; migrate fixture cases: 7.
 
-### Fixed after the seventh scan (items 1-6)
+### Fixed after the seventh scan (items 1-9)
 
 - **Unique required header fields**: duplicate `Requirement:`, `Approach:`, `Intent:`, and `Verify:` lines are now validation errors instead of silently keeping the first value; `Approach:` duplicates also block the flow plan node. Coverage: `duplicate-required-fields`, `duplicate-intent-fields`, `flow-duplicate-approach`.
 - **Unique structural sections**: `Acceptance Criteria`, `Gate Exemptions`, `Review`, `Deferred`, and `Intent Additions` may each appear at most once; duplicate headings are reported instead of dropping later content. Coverage: `duplicate-sections`.
