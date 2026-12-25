@@ -1,0 +1,6 @@
+gate
+task=T1
+gate=test
+exit=2
+records=0
+err=cannot run verify command

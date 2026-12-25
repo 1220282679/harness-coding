@@ -1,0 +1,3 @@
+fail
+err=T1 has an empty 'Output:' clause
+err=T2 has an empty 'Output:' clause

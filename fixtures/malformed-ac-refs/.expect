@@ -1,0 +1,4 @@
+fail
+err=invalid AC reference 'AC-1x'
+err=invalid AC reference 'xAC-2'
+err=AC-2 is not covered by any task

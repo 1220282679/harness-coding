@@ -1,0 +1,7 @@
+fail
+err=malformed task line
+err=T2x
+err=T-2
+err=t3
+err=* [ ] T4
+err=[ ] T5

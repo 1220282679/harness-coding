@@ -4,3 +4,5 @@ exit=1
 out=SKIPPED unknown gate GATE-NA(weird)
 err=cannot be migrated
 not_out=action(s) applied
+not_out=cannot be migrated
+not_err=SKIPPED unknown gate

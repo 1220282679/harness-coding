@@ -115,7 +115,11 @@ def run_gate(slug_dir: Path, task_id: str, gate: str, root: Path | None = None) 
         print(f"no verify registered for gate '{gate}' on {task_id}", file=sys.stderr)
         return 2
     work_root = root if root is not None else Path.cwd()
-    exit_code, decoded = _run_command(cmd, work_root)
+    try:
+        exit_code, decoded = _run_command(cmd, work_root)
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        print(f"error: cannot run verify command: {exc}", file=sys.stderr)
+        return 2
     out_sha = hashlib.sha256(decoded.encode("utf-8")).hexdigest()
     ts = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     head = _git_head(work_root)

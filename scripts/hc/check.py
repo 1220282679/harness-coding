@@ -93,28 +93,29 @@ def _expect_lines(path: Path) -> list[str]:
 
 def _parse_expect(
     case: Path, allowed_keys: set[str]
-) -> tuple[dict[str, str], list[str], list[str], list[str], list[str]]:
+) -> tuple[dict[str, str], list[str], list[str], list[str], list[str], list[str]]:
     """Parse a kind-headed .expect file strictly.
 
-    Returns (kv, out_substrings, err_substrings, not_out/not_err substrings, errors).
-    Unknown keys, unrecognized lines, duplicate single-valued keys, and empty
-    repeatable assertions are errors. Repeatable out=/err=/not_out=/not_err= keys
-    are recognized regardless of spaces around '=' so an assertion can never
-    land in the ignored single-valued map. not_out= and not_err= share the
-    negative-assertion slot: runners that allow only one of them interpret it
-    against their own stream (output or errors).
+    Returns (kv, out_substrings, err_substrings, not_out_substrings,
+    not_err_substrings, errors). Unknown keys, unrecognized lines, duplicate
+    single-valued keys, and empty repeatable assertions are errors. Repeatable
+    out=/err=/not_out=/not_err= keys are recognized regardless of spaces around
+    '=' so an assertion can never land in the ignored single-valued map.
+    not_out= asserts against stdout and not_err= against stderr; runners allow
+    only the keys listed in their allowed set and apply each to its own stream.
     """
     try:
         lines = _expect_lines(case / ".expect")
     except OSError as exc:
-        return {}, [], [], [], [f"cannot read .expect: {exc}"]
+        return {}, [], [], [], [], [f"cannot read .expect: {exc}"]
     expected: dict[str, str] = {}
     outs: list[str] = []
     errs: list[str] = []
     not_outs: list[str] = []
+    not_errs: list[str] = []
     errors: list[str] = []
     if not lines:
-        return expected, outs, errs, not_outs, ["empty .expect file"]
+        return expected, outs, errs, not_outs, not_errs, ["empty .expect file"]
     allowed = ", ".join(sorted(allowed_keys)) or "none"
     for line in lines[1:]:
         if "=" not in line:
@@ -135,8 +136,10 @@ def _parse_expect(
                 outs.append(value)
             elif key == "err":
                 errs.append(value)
-            else:
+            elif key == "not_out":
                 not_outs.append(value)
+            else:
+                not_errs.append(value)
             continue
         if key not in allowed_keys:
             errors.append(f"unknown .expect key '{key}' (allowed: {allowed})")
@@ -144,7 +147,7 @@ def _parse_expect(
             errors.append(f"duplicate .expect key '{key}'")
         else:
             expected[key] = value
-    return expected, outs, errs, not_outs, errors
+    return expected, outs, errs, not_outs, not_errs, errors
 
 
 def _int_value(expected: dict[str, str], key: str, errors: list[str]) -> int | None:
@@ -159,7 +162,7 @@ def _int_value(expected: dict[str, str], key: str, errors: list[str]) -> int | N
 
 
 def _run_flow_fixture(case: Path) -> tuple[bool, str]:
-    expected, _outs, want_errs, _not_outs, parse_errors = _parse_expect(
+    expected, _outs, want_errs, _not_outs, _not_errs, parse_errors = _parse_expect(
         case, {"profile", "node", "next", "suggest", "prompt", "exit", "err"}
     )
     want_exit = _int_value(expected, "exit", parse_errors)
@@ -213,7 +216,7 @@ def _run_flow_fixture(case: Path) -> tuple[bool, str]:
 
 
 def _run_gate_fixture(case: Path) -> tuple[bool, str]:
-    expected, _outs, want_errs, _not_outs, parse_errors = _parse_expect(
+    expected, _outs, want_errs, _not_outs, _not_errs, parse_errors = _parse_expect(
         case, {"task", "gate", "exit", "records", "err"}
     )
     if not expected.get("task"):
@@ -265,7 +268,9 @@ def _slug_dir(work: Path) -> Path | None:
 
 
 def _run_next_fixture(case: Path) -> tuple[bool, str]:
-    expected, _outs, _errs, _not_outs, parse_errors = _parse_expect(case, {"task", "verify", "open_blocking", "exit"})
+    expected, _outs, _errs, _not_outs, _not_errs, parse_errors = _parse_expect(
+        case, {"task", "verify", "open_blocking", "exit"}
+    )
     want_exit = _int_value(expected, "exit", parse_errors)
     if parse_errors:
         return False, "; ".join(parse_errors)
@@ -302,7 +307,9 @@ def _run_next_fixture(case: Path) -> tuple[bool, str]:
 
 
 def _run_report_fixture(case: Path) -> tuple[bool, str]:
-    expected, outs, errs, not_outs, parse_errors = _parse_expect(case, {"exit", "out", "err", "not_out", "nogit"})
+    expected, outs, errs, not_outs, not_errs, parse_errors = _parse_expect(
+        case, {"exit", "out", "err", "not_out", "not_err", "nogit"}
+    )
     want_exit = _int_value(expected, "exit", parse_errors)
     nogit = expected.get("nogit")
     if nogit is not None and nogit not in ("0", "1"):
@@ -359,11 +366,14 @@ def _run_report_fixture(case: Path) -> tuple[bool, str]:
     for unwanted in not_outs:
         if unwanted in output:
             details.append(f"unexpected output substring: {unwanted}")
+    for unwanted in not_errs:
+        if unwanted in err_output:
+            details.append(f"unexpected err substring: {unwanted}")
     return not details, "; ".join(details)
 
 
 def _run_predicate_fixture(case: Path) -> tuple[bool, str]:
-    expected, _outs, want_errs, not_errs, parse_errors = _parse_expect(case, {"node", "err", "not_err"})
+    expected, _outs, want_errs, _not_outs, not_errs, parse_errors = _parse_expect(case, {"node", "err", "not_err"})
     if "node" not in expected:
         parse_errors.append("missing required .expect key 'node'")
     if parse_errors:
@@ -405,9 +415,9 @@ def _snapshot(root: Path) -> dict[str, bytes]:
 
 
 def _run_cli_fixture(case: Path) -> tuple[bool, str]:
-    expected, outs, errs, not_outs, parse_errors = _parse_expect(
+    expected, outs, errs, not_outs, not_errs, parse_errors = _parse_expect(
         case,
-        {"args", "exit", "out", "err", "not_out", "unchanged", "cwd", "readonly", "unreadable"},
+        {"args", "exit", "out", "err", "not_out", "not_err", "unchanged", "cwd", "readonly", "unreadable"},
     )
     want_exit = _int_value(expected, "exit", parse_errors)
     want_unchanged = expected.get("unchanged")
@@ -466,15 +476,17 @@ def _run_cli_fixture(case: Path) -> tuple[bool, str]:
     for want in errs:
         if want not in proc.stderr:
             details.append(f"missing stderr substring: {want} (stderr={proc.stderr!r})")
-    combined = proc.stdout + proc.stderr
     for unwanted in not_outs:
-        if unwanted in combined:
-            details.append(f"unexpected output substring: {unwanted}")
+        if unwanted in proc.stdout:
+            details.append(f"unexpected stdout substring: {unwanted}")
+    for unwanted in not_errs:
+        if unwanted in proc.stderr:
+            details.append(f"unexpected stderr substring: {unwanted}")
     return not details, "; ".join(details)
 
 
 def _run_conformance_fixture(case: Path) -> tuple[bool, str]:
-    expected, outs, errs, _not_outs, parse_errors = _parse_expect(case, {"exit", "out", "err"})
+    expected, outs, errs, _not_outs, _not_errs, parse_errors = _parse_expect(case, {"exit", "out", "err"})
     want_exit = _int_value(expected, "exit", parse_errors)
     if parse_errors:
         return False, "; ".join(parse_errors)
@@ -542,21 +554,24 @@ def run_fixtures(fixdir: str) -> int:
             skipped += 1
             continue
         if kind in ("flow", "gate", "next", "report", "cli", "conformance", "predicate"):
-            if kind == "flow":
-                ok, detail = _run_flow_fixture(case)
-            elif kind == "gate":
-                ok, detail = _run_gate_fixture(case)
-            elif kind == "next":
-                ok, detail = _run_next_fixture(case)
-            elif kind == "report":
-                ok, detail = _run_report_fixture(case)
-            elif kind == "cli":
-                ok, detail = _run_cli_fixture(case)
-            elif kind == "predicate":
-                ok, detail = _run_predicate_fixture(case)
-            else:
-                ok, detail = _run_conformance_fixture(case)
-            print(f"[{'PASS' if ok else 'FAIL'}] fixture {case.name} (expect {kind}, got {kind})")
+            try:
+                if kind == "flow":
+                    ok, detail = _run_flow_fixture(case)
+                elif kind == "gate":
+                    ok, detail = _run_gate_fixture(case)
+                elif kind == "next":
+                    ok, detail = _run_next_fixture(case)
+                elif kind == "report":
+                    ok, detail = _run_report_fixture(case)
+                elif kind == "cli":
+                    ok, detail = _run_cli_fixture(case)
+                elif kind == "predicate":
+                    ok, detail = _run_predicate_fixture(case)
+                else:
+                    ok, detail = _run_conformance_fixture(case)
+            except Exception as exc:  # per-case isolation: one crashing fixture never aborts the suite
+                ok, detail = False, f"runner raised {type(exc).__name__}: {exc}"
+            print(f"[{'PASS' if ok else 'FAIL'}] fixture {case.name} ({kind})")
             if detail:
                 print(f"       - {detail}")
             if ok:
@@ -569,7 +584,7 @@ def run_fixtures(fixdir: str) -> int:
             failures.append(case.name)
             continue
         allowed = {"err", "not_err"} if kind == "fail" else set()
-        _expected, _outs, want_errs, not_errs, parse_errors = _parse_expect(case, allowed)
+        _expected, _outs, want_errs, _not_outs, not_errs, parse_errors = _parse_expect(case, allowed)
         if parse_errors:
             print(f"[FAIL] fixture {case.name}: malformed .expect: {'; '.join(parse_errors)}")
             failures.append(case.name)
@@ -581,8 +596,11 @@ def run_fixtures(fixdir: str) -> int:
             failures.append(case.name)
             continue
         errs: list[str] = []
-        for task_dir in slug_dirs:
-            errs.extend(validate.validate(task_dir, case))
+        try:
+            for task_dir in slug_dirs:
+                errs.extend(validate.validate(task_dir, case))
+        except Exception as exc:  # per-case isolation for the pass/fail validation path too
+            errs = [f"runner raised {type(exc).__name__}: {exc}"]
         passed = not errs
         missing = [w for w in want_errs if not any(w in e for e in errs)]
         unexpected = [w for w in not_errs if any(w in e for e in errs)]
@@ -713,6 +731,8 @@ def run_migrate_fixtures(fixdir: str) -> int:
                             eol_errors.append(f"{rel.as_posix()}: EOL is {after}, expected {want_eol}")
             except artifacts.MigrationError as exc:
                 migrate_error = str(exc)
+            except Exception as exc:  # per-case isolation: unexpected crashes report as a failed case
+                migrate_error = f"{type(exc).__name__}: {exc}"
         ok = (
             got_gates == expected_gates
             and not errs

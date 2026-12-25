@@ -1,0 +1,9 @@
+cli
+args=--run-gate . T1 test
+cwd=specs/gate-root
+exit=0
+out=run-gate: T1 test exit=0
+out=out_sha=
+out=journal=evidence.jsonl
+not_out=Traceback
+not_err=Traceback

@@ -20,6 +20,7 @@ class Task:
     tid: str
     checked: bool
     ac_refs: tuple[str, ...]
+    invalid_ac_refs: tuple[str, ...]
     tail: str
     verify: tuple[tuple[str | None, str], ...]
     tdd_na_reasons: tuple[str, ...]
@@ -163,11 +164,13 @@ def load_chain(slug_dir: Path) -> Chain | None:
         if tid in seen_tids and tid not in chain.task_duplicates:
             chain.task_duplicates.append(tid)
         seen_tids.add(tid)
+        ac_refs, invalid_ac_refs = grammar.parse_ac_refs(refs)
         chain.tasks.append(
             Task(
                 tid=tid,
                 checked=checked_raw.lower() == "x",
-                ac_refs=tuple(re.findall(r"AC-\d+", refs)),
+                ac_refs=tuple(ac_refs),
+                invalid_ac_refs=tuple(invalid_ac_refs),
                 tail=tail,
                 verify=tuple(grammar.parse_verify_clauses(tail)),
                 tdd_na_reasons=tuple(grammar.parse_tdd_na(tail)),
@@ -336,18 +339,22 @@ def task_errors(chain: Chain, where: str) -> list[str]:
     for task in chain.tasks:
         if not grammar.task_description(task.tail):
             errs.append(f"{where}: {task.tid} has no description")
-        if not task.ac_refs:
+        for bad in task.invalid_ac_refs:
+            errs.append(f"{where}: {task.tid} has invalid AC reference '{bad}' (expected AC-<n>)")
+        if not task.ac_refs and not task.invalid_ac_refs:
             errs.append(f"{where}: {task.tid} references no AC")
         for ac in task.ac_refs:
             if chain.spec_acs and ac not in chain.spec_acs:
                 errs.append(f"{where}: {task.tid} references unknown {ac}")
             covered.add(ac)
-        if task.checked:
-            outputs = grammar.output_clause_values(task.tail)
-            if not outputs:
-                errs.append(f"{where}: {task.tid} is checked but has no 'Output:' (evidence must accompany the check)")
-            elif not any(output.strip() for output in outputs):
+        outputs = grammar.output_clause_values(task.tail)
+        if task.checked and not outputs:
+            errs.append(f"{where}: {task.tid} is checked but has no 'Output:' (evidence must accompany the check)")
+        if any(not output.strip() for output in outputs):
+            if task.checked:
                 errs.append(f"{where}: {task.tid} is checked but its 'Output:' evidence is empty")
+            else:
+                errs.append(f"{where}: {task.tid} has an empty 'Output:' clause")
     if chain.spec_acs and chain.tasks:
         for ac in sorted(set(chain.spec_acs) - covered):
             errs.append(f"{where}: {ac} is not covered by any task (AC<->T closure broken)")

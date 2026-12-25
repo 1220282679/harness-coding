@@ -10,18 +10,22 @@ from __future__ import annotations
 from collections.abc import Collection
 import re
 
-SLUG_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
-AC_RE = re.compile(r"^\s*-\s*(AC-\d+)(?:\s*\[([^\]]+)\])?\s*:\s*(.*)$", re.M)
-# Any bullet that labels itself AC-.../AC<n> must parse as an AC; "ACK"/"Acceptance" bullets do not.
-AC_LIKE_RE = re.compile(r"^\s*-\s*AC(?:-\S*|\d\w*)?(?=\s|:|\[|$)")
+SLUG_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*\Z")
+AC_RE = re.compile(r"^[ \t]*-[ \t]*(AC-\d+)(?:[ \t]*\[([^\]]+)\])?[ \t]*:[ \t]*(.*)$", re.M)
+# Any bullet that labels itself AC-.../AC<n> (optionally with a checkbox) must parse as an AC.
+AC_LIKE_RE = re.compile(r"^[ \t]*-[ \t]*(?:\[[^\]]*\][ \t]*)?AC(?:-\S*|\d\w*)?(?=[ \t]|:|\[|$)")
+AC_REF_RE = re.compile(r"^AC-\d+\Z")
 TASK_RE = re.compile(r"^\s*-\s*\[([ xX])\]\s*(T[1-9]\d*)\s*\(([^)]*)\)\s*:(.*)$")
 # Missing task id but checkbox + AC label (`- [ ] (AC-1): ...`) is task-like, not prose.
-TASK_LIKE_RE = re.compile(r"^\s*-\s*(?:\[[^\]]*\]\s*)?(?:T\d+\b|\(\s*AC-\d+\s*\))")
+# Task-like also covers typo ids (T2x, T-2, t2), non-dash bullets, and a bare checkbox line.
+TASK_LIKE_RE = re.compile(
+    r"^[ \t]*(?:[-*+][ \t]*(?:\[[^\]]*\][ \t]*)?|\[[^\]]*\][ \t]*)"
+    r"(?:[Tt]-?\d[\w-]*\b|[Tt][ \t]*\([^)]*\)[ \t]*:|\([ \t]*AC[^)]*\))"
+)
 _FENCE_OPEN_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 REVIEW_RE = re.compile(r"^\s*-\s*(R\d+)\s*\[([^\]]+)\]\s*:?(\s*.*)$")
 REVIEW_LIKE_RE = re.compile(r"^\s*-\s*R\d+\b")
 GATE_NA_RE = re.compile(r"GATE-NA\((\w+)\)")
-TDD_NA_RE = re.compile(r"TDD-NA\(\s*([^)]*)\)")
 ADR_LINK_RE = re.compile(r"→\s*(docs/adr/[^\s)]+?\.md)")
 
 RUN_GATES: tuple[str, ...] = ("lint", "format", "type", "test", "contract")
@@ -38,10 +42,10 @@ HEADER_FIELD_RE = re.compile(r"^(Method|Evidence|Contract|Assumptions)\s*:\s*(.*
 HEADER_FIELD_ANY_RE = re.compile(r"^(Method|Evidence|Contract|Assumptions)\s*:")
 
 ASSUMPTION_ID_RE = re.compile(r"^\s*-\s*(A\d+)\b")
-TASK_ID_RE = re.compile(r"^T[1-9]\d*$")
-TS_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
-SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
-HEAD_RE = re.compile(r"^[0-9a-f]{4,40}$")
+TASK_ID_RE = re.compile(r"^T[1-9]\d*\Z")
+TS_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z\Z")
+SHA256_RE = re.compile(r"^[0-9a-f]{64}\Z")
+HEAD_RE = re.compile(r"^[0-9a-f]{4,40}\Z")
 
 JOURNAL_REQUIRED_FIELDS: tuple[tuple[str, type], ...] = (
     ("ts", str),
@@ -57,8 +61,8 @@ JOURNAL_REQUIRED_FIELDS: tuple[tuple[str, type], ...] = (
 _CLAUSE_KEY_RE = re.compile(r"^(?:verify\s*:|verify\s*\[|GATE-NA\s*\(|TDD-NA\s*\(|(?i:Output)\s*:)")
 _VERIFY_CLAUSE_RE = re.compile(r"^verify(?:\s*:|\[[^\]]*\]\s*:)")
 _OUTPUT_CLAUSE_RE = re.compile(r"^Output\s*:", re.IGNORECASE)
-_GATE_NA_CLAUSE_RE = re.compile(r"^GATE-NA\((\w+)\)")
-_TDD_NA_CLAUSE_RE = re.compile(r"^TDD-NA\(\s*([^)]*)\)")
+_GATE_NA_CLAUSE_RE = re.compile(r"^GATE-NA\((\w+)\)(?:[ \t]*:[^\n]*)?[ \t]*\Z")
+_TDD_NA_CLAUSE_RE = re.compile(r"^TDD-NA\(\s*([^)]*)\)[ \t]*\Z")
 _DECLARATION_RE = re.compile(r"^\s*-\s*GATE-NA\((\w+)\)\s*:\s*(.*)$")
 
 
@@ -248,6 +252,19 @@ def parse_methods(value: str) -> tuple[list[str], list[str]]:
     return valid, invalid
 
 
+def parse_ac_refs(refs: str) -> tuple[list[str], list[str]]:
+    """Split a task's '(AC-...)' label into (valid unique AC refs, invalid tokens)."""
+    valid: list[str] = []
+    invalid: list[str] = []
+    for token in (part for part in re.split(r"[,\s]+", refs.strip()) if part):
+        if AC_REF_RE.match(token):
+            if token not in valid:
+                valid.append(token)
+        elif token not in invalid:
+            invalid.append(token)
+    return valid, invalid
+
+
 def split_clause_segments(tail: str) -> list[str]:
     """Split a task tail at semicolons that precede a known clause key.
 
@@ -332,11 +349,6 @@ def output_clause_values(tail: str) -> list[str]:
         if m:
             values.append(s[m.end() :].strip())
     return values
-
-
-def has_output_clause(tail: str) -> bool:
-    """True when an Output: clause (not description prose) is present."""
-    return bool(output_clause_values(tail))
 
 
 def malformed_verify_clauses(tail: str) -> list[str]:

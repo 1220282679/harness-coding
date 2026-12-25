@@ -1,0 +1,4 @@
+fail
+err=malformed GATE-NA clause
+err=GATE-NA(lint) is declared but never used
+err=malformed TDD-NA clause

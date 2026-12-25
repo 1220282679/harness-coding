@@ -1,0 +1,4 @@
+fail
+err=malformed acceptance criterion line
+err=- [ ] AC-2: checkbox bullet with space
+err=- [x] AC-3: checkbox bullet checked
