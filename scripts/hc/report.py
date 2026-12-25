@@ -28,7 +28,7 @@ def pick_base() -> str | None:
 def _render_journal(d: Path, spec_text: str) -> list[str]:
     if grammar.header_fields(spec_text).get("Evidence", "") != "journal":
         return []
-    records, errors = journal.read_records(d / "evidence.jsonl", expected_slug=d.name)
+    records, errors = journal.read_records(d / "evidence.jsonl", expected_slug=d.resolve().name)
     if not records and not errors:
         return ["(no journal records)"]
     invalid_lines: set[int] = set()
@@ -63,15 +63,17 @@ def main(argv: list[str] | None = None) -> int:
 
     chain = artifacts.load_chain(d)
     if chain is None:
-        spec = intent = tasks = ""
-        using_intent = False
-    else:
-        spec = chain.spec_text
-        intent = chain.intent_text
-        tasks = chain.tasks_text
-        using_intent = chain.profile == "standard"
+        print(
+            f"error: no spec.md (full profile) or intent.md (standard profile) found: {d}",
+            file=sys.stderr,
+        )
+        return 1
+    spec = chain.spec_text
+    intent = chain.intent_text
+    tasks = chain.tasks_text
+    using_intent = chain.profile == "standard"
 
-    print(f"# Traceable view: {d.name}")
+    print(f"# Traceable view: {d.resolve().name}")
     print("\n## Requirement")
     req = grammar.field(intent, "Intent") if using_intent else grammar.field(spec, "Requirement")
     print(f"- {req or '(not found)'}")

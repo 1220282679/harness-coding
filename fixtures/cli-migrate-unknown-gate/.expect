@@ -1,0 +1,6 @@
+cli
+args=--migrate specs
+exit=1
+out=SKIPPED unknown gate GATE-NA(weird)
+err=cannot be migrated
+not_out=action(s) applied

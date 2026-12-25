@@ -1,0 +1,4 @@
+fail
+err=evidence.jsonl line 1: expected a JSON object
+err=evidence.jsonl line 2: expected a JSON object
+err=evidence.jsonl line 3: expected a JSON object

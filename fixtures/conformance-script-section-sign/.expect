@@ -1,0 +1,3 @@
+conformance
+exit=1
+err=bad.py: contains section sign

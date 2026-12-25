@@ -1,0 +1,4 @@
+report
+exit=1
+err=no spec.md (full profile) or intent.md (standard profile) found
+not_out=# Traceable view

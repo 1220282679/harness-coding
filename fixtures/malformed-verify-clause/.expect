@@ -1,0 +1,4 @@
+fail
+err=malformed verify clause
+err=verify[test: echo ok
+err=verify[major] echo ok

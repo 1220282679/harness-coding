@@ -1,0 +1,4 @@
+cli
+args=--run-gate specs/empty T1 test
+exit=2
+err=no artifacts found (no spec.md or intent.md)

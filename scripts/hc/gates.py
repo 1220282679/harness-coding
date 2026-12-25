@@ -92,8 +92,14 @@ def run_gate(slug_dir: Path, task_id: str, gate: str, root: Path | None = None) 
     if gate not in grammar.RUN_GATES:
         print(f"unknown gate '{gate}'", file=sys.stderr)
         return 2
+    if not slug_dir.is_dir():
+        print(f"task directory not found: {slug_dir}", file=sys.stderr)
+        return 2
     chain = artifacts.load_chain(slug_dir)
-    if chain is None or chain.profile != "full" or not chain.declares_journal:
+    if chain is None:
+        print(f"no artifacts found (no spec.md or intent.md): {slug_dir}", file=sys.stderr)
+        return 2
+    if chain.profile != "full" or not chain.declares_journal:
         print("run-gate requires full form with Evidence: journal", file=sys.stderr)
         return 2
     if gate == "contract" and not chain.contract_header:

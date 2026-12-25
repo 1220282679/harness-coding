@@ -39,6 +39,7 @@ ASSUMPTION_ID_RE = re.compile(r"^\s*-\s*(A\d+)\b")
 TASK_ID_RE = re.compile(r"^T\d+$")
 TS_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+HEAD_RE = re.compile(r"^[0-9a-f]{4,40}$")
 
 JOURNAL_REQUIRED_FIELDS: tuple[tuple[str, type], ...] = (
     ("ts", str),
@@ -51,7 +52,7 @@ JOURNAL_REQUIRED_FIELDS: tuple[tuple[str, type], ...] = (
     ("head", str),
 )
 
-_CLAUSE_KEY_RE = re.compile(r"^(?:verify\s*:|verify\[[^\]]*\]\s*:|GATE-NA\s*\(|TDD-NA\s*\(|(?i:Output)\s*:)")
+_CLAUSE_KEY_RE = re.compile(r"^(?:verify\s*:|verify\s*\[|GATE-NA\s*\(|TDD-NA\s*\(|(?i:Output)\s*:)")
 _VERIFY_CLAUSE_RE = re.compile(r"^verify(?:\s*:|\[[^\]]*\]\s*:)")
 _OUTPUT_CLAUSE_RE = re.compile(r"^Output\s*:", re.IGNORECASE)
 _GATE_NA_CLAUSE_RE = re.compile(r"^GATE-NA\((\w+)\)")
@@ -110,8 +111,13 @@ def without_sections(text: str, names: Collection[str]) -> str:
 
 
 def without_comments(text: str) -> str:
-    """HTML comments never count as active content."""
-    return re.sub(r"<!--.*?-->", "", text, flags=re.S)
+    """HTML comments never count as active content; an unclosed comment runs to EOF.
+
+    Fenced code blocks are blanked in the same pass, so every structural scan
+    (sections, fields, tasks, ACs, reviews, exemptions) shares the line view
+    used by migration section lookup.
+    """
+    return "\n".join(visible_lines(text))
 
 
 def strip_code_blocks(text: str) -> str:
@@ -140,7 +146,7 @@ def strip_code_blocks(text: str) -> str:
 
 
 def strip_code_and_comments(text: str) -> str:
-    return strip_code_blocks(without_comments(text))
+    return without_comments(text)
 
 
 def header_field_entries(text: str) -> list[tuple[str, str]]:
@@ -354,6 +360,16 @@ def output_clause_values(tail: str) -> list[str]:
 def has_output_clause(tail: str) -> bool:
     """True when an Output: clause (not description prose) is present."""
     return bool(output_clause_values(tail))
+
+
+def malformed_verify_clauses(tail: str) -> list[str]:
+    """Return clause-position verify[...] segments that fail the verify syntax."""
+    bad: list[str] = []
+    for seg in split_clause_segments(tail):
+        s = seg.strip()
+        if re.match(r"^verify\s*\[", s) and not re.match(r"^verify\[[^\]]*\]\s*:", s):
+            bad.append(s)
+    return bad
 
 
 def malformed_gate_na_clauses(tail: str) -> list[str]:

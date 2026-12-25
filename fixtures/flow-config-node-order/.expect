@@ -1,0 +1,3 @@
+flow
+exit=1
+err=flow.toml profiles.full.nodes must be ordered ['draft', 'plan', 'execute', 'review', 'close']

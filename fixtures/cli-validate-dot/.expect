@@ -1,0 +1,4 @@
+cli
+args=.
+exit=0
+out=[PASS] .

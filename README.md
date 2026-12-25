@@ -16,6 +16,7 @@ Build the slim bundle with `build-dist.py` and copy or link the generated `dist/
 
 ```bash
 python scripts/build-dist.py          # writes dist/harness-coding/ and a reproducible zip
+python scripts/build-dist.py --check  # verify dist/ and the zip match the normalized sources (no writes)
 ```
 
 Supported install locations are host-specific, for example `.claude/skills/` or `~/.claude/skills/` for Claude Code, `.opencode/skills/` or `~/.config/opencode/skills/` for opencode, `.codex/skills/` or `~/.codex/skills/` for Codex, and `.workbuddy/skills/` or `~/.workbuddy/skills/` for WorkBuddy; `find-skill.py` also probes the shared `.agents/skills/` and `~/.agents/skills/` directories. Copy or link the generated `dist/harness-coding/` directory there.
@@ -101,4 +102,5 @@ python scripts/find-skill.py --fixtures fixtures/skills/
 python scripts/artifact-check.py specs/
 python scripts/artifact-check.py --conformance references/
 python scripts/build-dist.py
+python scripts/build-dist.py --check
 ```

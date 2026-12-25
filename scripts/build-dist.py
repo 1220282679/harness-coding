@@ -2,7 +2,7 @@
 """build-dist.py -- release packaging: build the slim, installable skill bundle.
 
 Usage:
-    python scripts/build-dist.py [--out dist] [--no-zip] [--zip-stem NAME]
+    python scripts/build-dist.py [--out dist] [--no-zip] [--zip-stem NAME] [--check]
 
 Builds the runtime surface a harness loads into <out>/harness-coding/:
 
@@ -59,8 +59,12 @@ hidden temp file and atomically replaces the final zip only after the
 bundle commits. Zip entries use forward slashes and a fixed timestamp --
 builds of the same content are reproducible byte-for-byte.
 
+--check verifies that an existing bundle and release zip already match the
+normalized sources (entry set and bytes) without writing anything, exiting 1
+on drift so CI or a local verification pass can detect a stale dist/.
+
 Pure standard library; zero third-party dependencies.
-Exit codes: 0 = built and verified, 1 = any failure.
+Exit codes: 0 = built and verified (or --check clean), 1 = any failure.
 """
 
 import argparse
@@ -343,6 +347,49 @@ def write_zip(out_dir: Path, stage: Path, zip_stem: str) -> Path | None:
     return tmp
 
 
+def verify_zip(zip_path: Path, sources: list[tuple[Path, Path]]) -> list[str]:
+    """Compare an existing release zip against the normalized allowlist."""
+    if not zip_path.is_file():
+        return [f"release zip missing: {zip_path}"]
+    expected = {f"{BUNDLE_NAME}/{rel.as_posix()}": normalize_bytes(src.read_bytes()) for rel, src in sources}
+    errs: list[str] = []
+    try:
+        with zipfile.ZipFile(zip_path) as zf:
+            names = zf.namelist()
+            actual = set(names)
+            for name in sorted(set(expected) - actual):
+                errs.append(f"missing from release zip: {name}")
+            for name in sorted(actual - set(expected)):
+                errs.append(f"unexpected extra in release zip: {name}")
+            for name in sorted(set(expected) & actual):
+                if zf.read(name) != expected[name]:
+                    errs.append(f"release zip entry differs from normalized source: {name}")
+    except (OSError, zipfile.BadZipFile) as exc:
+        return [f"cannot read release zip {zip_path}: {exc}"]
+    return errs
+
+
+def check_dist(out_dir: Path, sources: list[tuple[Path, Path]], zip_stem: str, want_zip: bool) -> int:
+    """Report whether dist/ is in sync with the normalized sources without writing."""
+    errs: list[str] = []
+    bundle = out_dir / BUNDLE_NAME
+    if bundle.is_symlink() or not bundle.is_dir():
+        errs.append(f"bundle missing or not a directory: {bundle}")
+    else:
+        errs.extend(verify_bundle(bundle, sources))
+    if want_zip:
+        errs.extend(verify_zip(out_dir / f"{zip_stem}.zip", sources))
+    if errs:
+        for e in errs:
+            print(f"  - {e}", file=sys.stderr)
+        fail("dist is out of date (re-run scripts/build-dist.py)")
+        return 1
+    print(f"OK dist up to date: {len(sources)} files")
+    if want_zip:
+        print(f"OK release zip up to date: {zip_stem}.zip")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="build the slim, installable skill bundle under dist/")
     ap.add_argument("--out", default="dist", help="output directory inside the repo (default: dist)")
@@ -351,6 +398,11 @@ def main(argv: list[str] | None = None) -> int:
         "--zip-stem",
         default=None,
         help="override the zip file name (stem, '.zip' appended); default: harness-coding-v<version> from SKILL.md",
+    )
+    ap.add_argument(
+        "--check",
+        action="store_true",
+        help="verify that <out>/harness-coding and the release zip already match the normalized sources (no writes)",
     )
     args = ap.parse_args(argv)
 
@@ -369,6 +421,8 @@ def main(argv: list[str] | None = None) -> int:
     out_dir = resolve_out_dir(args.out)
     if out_dir is None:
         return 1
+    if args.check:
+        return check_dist(out_dir, sources, zip_stem, not args.no_zip)
 
     out_absent = not out_dir.exists()
     stage = stage_bundle(out_dir, sources)

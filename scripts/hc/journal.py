@@ -28,7 +28,7 @@ def _parse_line(obj: object, line_no: int, expected_slug: str | None) -> tuple[R
     prefix = f"evidence.jsonl line {line_no}: "
     errs: list[str] = []
     if not isinstance(obj, dict):
-        return None, [prefix + "invalid JSON"]
+        return None, [prefix + "expected a JSON object"]
     data = cast(dict[str, Any], obj)
     values: dict[str, Any] = {}
     failed_fields = False
@@ -72,6 +72,11 @@ def _parse_line(obj: object, line_no: int, expected_slug: str | None) -> tuple[R
         elif name == "cmd":
             if not val.strip():
                 errs.append(prefix + "invalid field 'cmd'")
+                failed_fields = True
+                continue
+        elif name == "head":
+            if val and not grammar.HEAD_RE.match(val):
+                errs.append(prefix + "invalid head")
                 failed_fields = True
                 continue
         elif name == "slug" and not val:

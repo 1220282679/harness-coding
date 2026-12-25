@@ -1,0 +1,4 @@
+cli
+args=--run-gate missing-slug T1 test
+exit=2
+err=task directory not found

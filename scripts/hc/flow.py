@@ -31,6 +31,12 @@ class FlowConfigError(RuntimeError):
     """flow.toml is missing, unreadable, or malformed."""
 
 
+PROFILE_NODE_ORDER: dict[str, tuple[str, ...]] = {
+    "full": ("draft", "plan", "execute", "review", "close"),
+    "standard": ("draft", "execute", "review", "close"),
+}
+
+
 @dataclass
 class Projection:
     profile: str
@@ -96,6 +102,12 @@ def load_flow(refs_dir: Path = REF_DIR) -> FlowConfig:
         if sigs != (expected_signature,):
             raise FlowConfigError(
                 f'flow.toml profiles.{name}.signatures must be ["{expected_signature}"] (got {list(sigs)!r})'
+            )
+    for name, expected_nodes in PROFILE_NODE_ORDER.items():
+        nodes = profiles[name].nodes
+        if nodes != expected_nodes:
+            raise FlowConfigError(
+                f"flow.toml profiles.{name}.nodes must be ordered {list(expected_nodes)!r} (got {list(nodes)!r})"
             )
     prompts: dict[str, str] = {}
     for name, value in cast(dict[str, Any], nodes_raw).items():

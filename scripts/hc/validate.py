@@ -20,6 +20,10 @@ def evidence_errors(chain: artifacts.Chain, records: list[journal.Record] | None
         errs.extend(journal_errs)
     checked_tasks = sorted((t for t in chain.tasks if t.checked), key=lambda t: int(t.tid[1:]))
     for task in checked_tasks:
+        cmd = grammar.verify_command(list(task.verify), "test")
+        if cmd is None or not cmd.strip():
+            errs.append(f"{task.tid} is checked but registers no verify command for gate test")
+            continue
         task_records = journal.records_for(records, chain.slug, task.tid, "test")
         if not task_records:
             errs.append(f"no journal evidence for {task.tid}")
@@ -59,7 +63,7 @@ def adr_link_errors(chain: artifacts.Chain, root: Path) -> list[str]:
 
 def validate(slug_dir: Path, root: Path) -> list[str]:
     errs: list[str] = []
-    name = slug_dir.name
+    name = slug_dir.resolve().name
     if not grammar.SLUG_RE.match(name):
         errs.append(f"{slug_dir.as_posix()}: slug '{name}' must be lowercase kebab-case")
     chain = artifacts.load_chain(slug_dir)

@@ -1,0 +1,7 @@
+report
+exit=0
+out=## Change List
+out=(no base ref found, diff skipped
+out=## Verification Results
+out=- [ ] T1 (AC-1): pending work; verify: echo ok
+not_out=|

@@ -157,6 +157,12 @@ def _check_2(refs_dir: Path) -> list[str]:
             sigs = cast(dict[str, Any], profile_data).get("signatures")
             if sigs != [expected_signature]:
                 errs.append(f'profiles.{pname}.signatures must be ["{expected_signature}"] (got {sigs!r})')
+    for pname, expected_nodes in flow.PROFILE_NODE_ORDER.items():
+        profile_data = profiles.get(pname)
+        if isinstance(profile_data, dict):
+            got_nodes = cast(dict[str, Any], profile_data).get("nodes")
+            if isinstance(got_nodes, list) and got_nodes != list(expected_nodes):
+                errs.append(f"profiles.{pname}.nodes must be ordered {list(expected_nodes)!r} (got {got_nodes!r})")
     refs_root = refs_dir.resolve()
     for node, nval in nodes_table.items():
         if not isinstance(nval, dict):

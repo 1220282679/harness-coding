@@ -120,7 +120,7 @@ def load_chain(slug_dir: Path) -> Chain | None:
 
     chain = Chain(
         slug_dir=slug_dir,
-        slug=slug_dir.name,
+        slug=slug_dir.resolve().name,
         profile=profile,
         spec_text=spec_text,
         intent_text=intent_text,
@@ -470,6 +470,10 @@ def _verify_tag_errors(chain: Chain) -> list[str]:
         outputs = grammar.output_clause_values(task.tail)
         if len(outputs) > 1:
             errs.append(f"{task_where}: duplicate Output: clause on {task.tid}")
+        for bad in grammar.malformed_verify_clauses(task.tail):
+            errs.append(
+                f"{task_where}: malformed verify clause (expected verify: <cmd> or verify[<gate>]: <cmd>): {bad}"
+            )
         for bad in grammar.malformed_tdd_na_clauses(task.tail):
             errs.append(f"{task_where}: malformed TDD-NA clause (expected TDD-NA(<reason>)): {bad}")
         reasons = grammar.parse_tdd_na(task.tail)
@@ -593,14 +597,20 @@ def _add_declarations(text: str, gates: set[str]) -> str:
     return prefix + "".join(decl_lines) + rest
 
 
-def migrate_chain(d: Path, dry_run: bool = False) -> list[str]:
+def _skipped_line(d: Path, gate: str) -> str:
+    return f"{d.as_posix()}: SKIPPED unknown gate GATE-NA({gate}) (cannot migrate; validator still errors)"
+
+
+def migrate_chain(d: Path, dry_run: bool = False) -> tuple[list[str], list[str]]:
+    """Return (applied actions, skipped unknown-gate lines) for one chain."""
     actions: list[str] = []
-    used: set[str] = set()
-    unknown: set[str] = set()
+    skipped: list[str] = []
     names = {p.name for p in d.iterdir() if p.is_file()}
     if "spec.md" in names:
         spec_path = d / "spec.md"
         spec = _read_preserving_eol(spec_path)
+        used: set[str] = set()
+        unknown: set[str] = set()
         if "tasks.md" in names:
             tasks = _read_preserving_eol(d / "tasks.md")
             spec_used, spec_unknown = undeclared_gate_uses(tasks, grammar.section(spec, "Gate Exemptions"))
@@ -608,10 +618,7 @@ def migrate_chain(d: Path, dry_run: bool = False) -> list[str]:
             unknown |= spec_unknown
         if used:
             actions.append(f"{d.as_posix()}: spec declares {', '.join(f'GATE-NA({g})' for g in sorted(used))}")
-        for gate in sorted(unknown):
-            actions.append(
-                f"{d.as_posix()}: SKIPPED unknown gate GATE-NA({gate}) (cannot migrate; validator still errors)"
-            )
+        skipped.extend(_skipped_line(d, gate) for gate in sorted(unknown))
         if used and not dry_run:
             _write_preserving_eol(spec_path, _add_declarations(spec, used))
     elif "intent.md" in names:
@@ -620,10 +627,7 @@ def migrate_chain(d: Path, dry_run: bool = False) -> list[str]:
         used, unknown = undeclared_gate_uses(text, grammar.section(text, "Gate Exemptions"))
         if used:
             actions.append(f"{d.as_posix()}: intent declares {', '.join(f'GATE-NA({g})' for g in sorted(used))}")
-        for gate in sorted(unknown):
-            actions.append(
-                f"{d.as_posix()}: SKIPPED unknown gate GATE-NA({gate}) (cannot migrate; validator still errors)"
-            )
+        skipped.extend(_skipped_line(d, gate) for gate in sorted(unknown))
         if used and not dry_run:
             _write_preserving_eol(path, _add_declarations(text, used))
-    return actions
+    return actions, skipped

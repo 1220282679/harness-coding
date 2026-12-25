@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import os
 from pathlib import Path
 import re
 import shlex
@@ -265,8 +266,20 @@ def _run_report_fixture(case: Path) -> tuple[bool, str]:
             return False, "report fixture has no specs/<slug> directory"
         out_buf = io.StringIO()
         err_buf = io.StringIO()
-        with contextlib.redirect_stdout(out_buf), contextlib.redirect_stderr(err_buf):
-            got_exit = report.main([str(slug_dir)])
+        old_ceiling = os.environ.get("GIT_CEILING_DIRECTORIES")
+        os.environ["GIT_CEILING_DIRECTORIES"] = str(work.parent)
+        try:
+            with (
+                contextlib.chdir(work),
+                contextlib.redirect_stdout(out_buf),
+                contextlib.redirect_stderr(err_buf),
+            ):
+                got_exit = report.main([str(slug_dir)])
+        finally:
+            if old_ceiling is None:
+                os.environ.pop("GIT_CEILING_DIRECTORIES", None)
+            else:
+                os.environ["GIT_CEILING_DIRECTORIES"] = old_ceiling
         output = out_buf.getvalue()
         err_output = err_buf.getvalue()
     details: list[str] = []
@@ -345,14 +358,16 @@ def _run_conformance_fixture(case: Path) -> tuple[bool, str]:
         work = Path(tmp) / case.name
         work.mkdir(parents=True)
         shutil.copytree(ROOT / "references", work / "references")
+        shutil.copytree(ROOT / "scripts", work / "scripts", ignore=shutil.ignore_patterns("__pycache__"))
         shutil.copy2(ROOT / "SKILL.md", work / "SKILL.md")
-        overlay = case / "references"
-        if overlay.is_dir():
-            for src in sorted(overlay.rglob("*")):
-                if src.is_file():
-                    dst = work / "references" / src.relative_to(overlay)
-                    dst.parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copy2(src, dst)
+        for top in ("references", "scripts"):
+            overlay = case / top
+            if overlay.is_dir():
+                for src in sorted(overlay.rglob("*")):
+                    if src.is_file():
+                        dst = work / top / src.relative_to(overlay)
+                        dst.parent.mkdir(parents=True, exist_ok=True)
+                        shutil.copy2(src, dst)
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
             got_exit = conformance.run(work / "references")
@@ -543,10 +558,13 @@ def run_migrate_fixtures(fixdir: str) -> int:
                 if specs.is_dir()
                 else {}
             )
-            actions = [a for td in chains for a in artifacts.migrate_chain(td)]
+            first_pass = [artifacts.migrate_chain(td) for td in chains]
+            actions = [a for acts, _skips in first_pass for a in acts]
+            skipped = [s for _acts, skips in first_pass for s in skips]
             got_gates = set(re.findall(r"GATE-NA\((\w+)\)", " ".join(actions)))
             errs = [e for td in chains for e in validate.validate(td, work)]
-            rerun = [a for td in chains for a in artifacts.migrate_chain(td)]
+            second_pass = [artifacts.migrate_chain(td) for td in chains]
+            rerun = [a for acts, _skips in second_pass for a in acts]
             eol_errors: list[str] = []
             if specs.is_dir():
                 for fpath in sorted(p for p in specs.rglob("*") if p.is_file()):
@@ -557,13 +575,15 @@ def run_migrate_fixtures(fixdir: str) -> int:
                         eol_errors.append(f"{rel.as_posix()}: EOL changed from {before} to {after}")
                     if want_eol is not None and after != want_eol:
                         eol_errors.append(f"{rel.as_posix()}: EOL is {after}, expected {want_eol}")
-        ok = got_gates == expected_gates and not errs and not rerun and not eol_errors
+        ok = got_gates == expected_gates and not errs and not rerun and not skipped and not eol_errors
         print(
             f"[{'PASS' if ok else 'FAIL'}] migrate fixture {case.name} "
             f"(expect gates {sorted(expected_gates) or '[]'}, got {sorted(got_gates) or '[]'})"
         )
         for a in actions:
             print(f"       - {a}")
+        for s in skipped:
+            print(f"       - cannot migrate: {s}")
         for e in errs:
             print(f"       - validation error after migration: {e}")
         if rerun:
@@ -697,16 +717,29 @@ def main(argv: list[str]) -> int:
                 print(f"error: {err}", file=sys.stderr)
             return 1
         total: list[str] = []
+        skipped: list[str] = []
         for td in chain_dirs:
-            total.extend(artifacts.migrate_chain(td, dry_run=dry_run))
+            actions, skips = artifacts.migrate_chain(td, dry_run=dry_run)
+            total.extend(actions)
+            skipped.extend(skips)
         for a in total:
             print(f"  - {a}")
+        for s in skipped:
+            print(f"  - {s}")
         if dry_run:
-            print(f"DRY RUN: {len(total)} action(s), no files written")
+            suffix = f"; {len(skipped)} skipped" if skipped else ""
+            print(f"DRY RUN: {len(total)} action(s), no files written{suffix}")
         elif total:
             print(f"{len(total)} action(s) applied -- re-run artifact-check to validate")
-        else:
+        elif not skipped:
             print("nothing to migrate (all chains already declare their GATE-NA usages)")
+        if skipped:
+            print(
+                f"error: {len(skipped)} GATE-NA use(s) cannot be migrated (unknown gate); "
+                "fix the tasks before validating",
+                file=sys.stderr,
+            )
+            return 1
         return 0
     if mode.startswith("-"):
         return _usage_error(f"unknown option: {mode}")
