@@ -1,0 +1,6 @@
+report
+exit=0
+out=## Verification Results
+out=- [ ] T1 (AC-1): pending work; verify: echo ok
+out=intent verify: echo verify
+out=intent addition: add audit logging; verify: echo audit

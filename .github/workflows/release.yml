@@ -61,6 +61,16 @@ jobs:
           python scripts/artifact-check.py --conformance references/
           python scripts/artifact-check.py specs/
 
+      - name: Verify tag matches SKILL.md version -- v* lane only
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          tag_version="${GITHUB_REF_NAME#v}"
+          skill_version=$(sed -n 's/^version:[[:space:]]*//p' SKILL.md | head -n 1 | tr -d '\r')
+          if [[ "$tag_version" != "$skill_version" ]]; then
+            echo "error: tag v${tag_version} does not match SKILL.md version ${skill_version}" >&2
+            exit 1
+          fi
+
       - name: Build bundle (self-verifying, reproducible zip) -- both lanes
         run: |
           build() {

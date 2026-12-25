@@ -1,0 +1,5 @@
+cli
+args=--migrate specs/legacy-page
+exit=0
+out=intent declares GATE-NA(format)
+out=1 action(s) applied

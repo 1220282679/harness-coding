@@ -32,18 +32,22 @@ def _render_journal(d: Path, spec_text: str) -> list[str]:
     if not records and not errors:
         return ["(no journal records)"]
     invalid_lines: set[int] = set()
+    other_errors: list[str] = []
     for err in errors:
         m = re.search(r"line (\d+):", err)
         if m:
             invalid_lines.add(int(m.group(1)))
+        else:
+            other_errors.append(err)
     lines: list[str] = []
     for record in records:
         lines.append(
             f"- {record.task} {record.gate} exit={record.exit_code} "
             f"head={record.head} {record.ts} out_sha={record.out_sha[:12]}"
         )
-    placeholders = [f"- (invalid record: line {n})" for n in sorted(invalid_lines)]
-    return lines + placeholders if lines else (placeholders or ["(no journal records)"])
+    lines.extend(f"- (invalid record: line {n})" for n in sorted(invalid_lines))
+    lines.extend(f"- (journal error: {err})" for err in other_errors)
+    return lines or ["(no journal records)"]
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -83,8 +87,12 @@ def main(argv: list[str] | None = None) -> int:
         print("(no base ref found, diff skipped -- pass --base <ref> to enable)")
 
     print("\n## Verification Results")
-    task_lines = [line.strip() for line in tasks.splitlines() if grammar.is_task_like(line)]
-    if not task_lines and using_intent:
+    task_lines: list[str] = []
+    active_tasks = grammar.without_sections(tasks, artifacts.TASK_EXCLUDED_SECTIONS) if tasks else ""
+    for line in active_tasks.splitlines():
+        if grammar.is_task_like(line):
+            task_lines.append(line.strip())
+    if using_intent:
         verify = grammar.field(intent, "Verify")
         if verify:
             task_lines.append(f"intent verify: {verify}")

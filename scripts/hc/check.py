@@ -44,24 +44,28 @@ def _expect_lines(path: Path) -> list[str]:
     return [line.strip() for line in path.read_text(encoding="utf-8", errors="replace").splitlines() if line.strip()]
 
 
-def _parse_expect(case: Path, allowed_keys: set[str]) -> tuple[dict[str, str], list[str], list[str], list[str]]:
+def _parse_expect(
+    case: Path, allowed_keys: set[str]
+) -> tuple[dict[str, str], list[str], list[str], list[str], list[str]]:
     """Parse a kind-headed .expect file strictly.
 
-    Returns (kv, out_substrings, err_substrings, errors). Unknown keys,
-    unrecognized lines, and duplicate single-valued keys are errors. The
-    repeatable out=/err= keys are recognized regardless of spaces around
-    '=' so an assertion can never land in the ignored single-valued map.
+    Returns (kv, out_substrings, err_substrings, not_out_substrings, errors).
+    Unknown keys, unrecognized lines, duplicate single-valued keys, and empty
+    repeatable assertions are errors. Repeatable out=/err=/not_out= keys are
+    recognized regardless of spaces around '=' so an assertion can never land
+    in the ignored single-valued map.
     """
     try:
         lines = _expect_lines(case / ".expect")
     except OSError as exc:
-        return {}, [], [], [f"cannot read .expect: {exc}"]
+        return {}, [], [], [], [f"cannot read .expect: {exc}"]
     expected: dict[str, str] = {}
     outs: list[str] = []
     errs: list[str] = []
+    not_outs: list[str] = []
     errors: list[str] = []
     if not lines:
-        return expected, outs, errs, ["empty .expect file"]
+        return expected, outs, errs, not_outs, ["empty .expect file"]
     allowed = ", ".join(sorted(allowed_keys)) or "none"
     for line in lines[1:]:
         if "=" not in line:
@@ -73,13 +77,17 @@ def _parse_expect(case: Path, allowed_keys: set[str]) -> tuple[dict[str, str], l
         if not key:
             errors.append(f"unrecognized .expect line: {line!r}")
             continue
-        if key in ("out", "err"):
+        if key in ("out", "err", "not_out"):
             if key not in allowed_keys:
                 errors.append(f"unknown .expect key '{key}' (allowed: {allowed})")
+            elif not value:
+                errors.append(f"empty '{key}=' assertion (a non-empty substring is required)")
             elif key == "out":
                 outs.append(value)
-            else:
+            elif key == "err":
                 errs.append(value)
+            else:
+                not_outs.append(value)
             continue
         if key not in allowed_keys:
             errors.append(f"unknown .expect key '{key}' (allowed: {allowed})")
@@ -87,7 +95,7 @@ def _parse_expect(case: Path, allowed_keys: set[str]) -> tuple[dict[str, str], l
             errors.append(f"duplicate .expect key '{key}'")
         else:
             expected[key] = value
-    return expected, outs, errs, errors
+    return expected, outs, errs, not_outs, errors
 
 
 def _int_value(expected: dict[str, str], key: str, errors: list[str]) -> int | None:
@@ -102,7 +110,7 @@ def _int_value(expected: dict[str, str], key: str, errors: list[str]) -> int | N
 
 
 def _run_flow_fixture(case: Path) -> tuple[bool, str]:
-    expected, _outs, want_errs, parse_errors = _parse_expect(
+    expected, _outs, want_errs, _not_outs, parse_errors = _parse_expect(
         case, {"profile", "node", "next", "suggest", "prompt", "exit", "err"}
     )
     want_exit = _int_value(expected, "exit", parse_errors)
@@ -156,7 +164,9 @@ def _run_flow_fixture(case: Path) -> tuple[bool, str]:
 
 
 def _run_gate_fixture(case: Path) -> tuple[bool, str]:
-    expected, _outs, want_errs, parse_errors = _parse_expect(case, {"task", "gate", "exit", "records", "err"})
+    expected, _outs, want_errs, _not_outs, parse_errors = _parse_expect(
+        case, {"task", "gate", "exit", "records", "err"}
+    )
     if not expected.get("task"):
         parse_errors.append("missing required .expect key 'task'")
     if not expected.get("gate"):
@@ -206,7 +216,7 @@ def _slug_dir(work: Path) -> Path | None:
 
 
 def _run_next_fixture(case: Path) -> tuple[bool, str]:
-    expected, _outs, _errs, parse_errors = _parse_expect(case, {"task", "verify", "open_blocking", "exit"})
+    expected, _outs, _errs, _not_outs, parse_errors = _parse_expect(case, {"task", "verify", "open_blocking", "exit"})
     want_exit = _int_value(expected, "exit", parse_errors)
     if parse_errors:
         return False, "; ".join(parse_errors)
@@ -216,7 +226,13 @@ def _run_next_fixture(case: Path) -> tuple[bool, str]:
         slug_dir = _slug_dir(work)
         if slug_dir is None:
             return False, "next fixture has no specs/<slug> directory"
-        lines, got_exit = flow.next_projection(slug_dir, work)
+        cfg_path = work / "references" / "flow.toml"
+        try:
+            cfg = flow.load_flow(work / "references") if cfg_path.is_file() else None
+            lines, got_exit = flow.next_projection(slug_dir, work, cfg)
+        except flow.FlowConfigError:
+            lines = ["task: none", "verify: none", "open_blocking: 0"]
+            got_exit = 1
     details: list[str] = []
     if len(lines) != 3:
         details.append(f"expected exactly 3 lines, got {len(lines)}: {lines!r}")
@@ -237,7 +253,7 @@ def _run_next_fixture(case: Path) -> tuple[bool, str]:
 
 
 def _run_report_fixture(case: Path) -> tuple[bool, str]:
-    expected, outs, errs, parse_errors = _parse_expect(case, {"exit", "out", "err"})
+    expected, outs, errs, not_outs, parse_errors = _parse_expect(case, {"exit", "out", "err", "not_out"})
     want_exit = _int_value(expected, "exit", parse_errors)
     if parse_errors:
         return False, "; ".join(parse_errors)
@@ -262,6 +278,9 @@ def _run_report_fixture(case: Path) -> tuple[bool, str]:
     for want in errs:
         if want not in err_output:
             details.append(f"missing err substring: {want} (stderr={err_output!r})")
+    for unwanted in not_outs:
+        if unwanted in output:
+            details.append(f"unexpected output substring: {unwanted}")
     return not details, "; ".join(details)
 
 
@@ -270,7 +289,9 @@ def _snapshot(root: Path) -> dict[str, bytes]:
 
 
 def _run_cli_fixture(case: Path) -> tuple[bool, str]:
-    expected, outs, errs, parse_errors = _parse_expect(case, {"args", "exit", "out", "err", "unchanged"})
+    expected, outs, errs, _not_outs, parse_errors = _parse_expect(
+        case, {"args", "exit", "out", "err", "not_out", "unchanged"}
+    )
     want_exit = _int_value(expected, "exit", parse_errors)
     want_unchanged = expected.get("unchanged")
     if want_unchanged is not None and want_unchanged not in ("0", "1"):
@@ -309,11 +330,14 @@ def _run_cli_fixture(case: Path) -> tuple[bool, str]:
     for want in errs:
         if want not in combined:
             details.append(f"missing output substring: {want} (output={combined!r})")
+    for unwanted in _not_outs:
+        if unwanted in combined:
+            details.append(f"unexpected output substring: {unwanted}")
     return not details, "; ".join(details)
 
 
 def _run_conformance_fixture(case: Path) -> tuple[bool, str]:
-    expected, outs, errs, parse_errors = _parse_expect(case, {"exit", "out", "err"})
+    expected, outs, errs, _not_outs, parse_errors = _parse_expect(case, {"exit", "out", "err"})
     want_exit = _int_value(expected, "exit", parse_errors)
     if parse_errors:
         return False, "; ".join(parse_errors)
@@ -404,7 +428,7 @@ def run_fixtures(fixdir: str) -> int:
             failures.append(case.name)
             continue
         allowed = {"err"} if kind == "fail" else set()
-        _expected, _outs, want_errs, parse_errors = _parse_expect(case, allowed)
+        _expected, _outs, want_errs, _not_outs, parse_errors = _parse_expect(case, allowed)
         if parse_errors:
             print(f"[FAIL] fixture {case.name}: malformed .expect: {'; '.join(parse_errors)}")
             failures.append(case.name)
@@ -650,16 +674,31 @@ def main(argv: list[str]) -> int:
                 dirs.append(arg)
         if not dirs:
             return _usage_error("--migrate expects at least one specs directory")
-        missing = [arg for arg in dirs if not Path(arg).is_dir()]
-        if missing:
-            for arg in missing:
-                print(f"error: {arg}: directory not found", file=sys.stderr)
-            return 1
-        total: list[str] = []
+        chain_dirs: list[Path] = []
+        errors: list[str] = []
         for arg in dirs:
             d = Path(arg)
-            for td in sorted(p for p in d.iterdir() if p.is_dir()):
-                total.extend(artifacts.migrate_chain(td, dry_run=dry_run))
+            if not d.is_dir():
+                errors.append(f"{arg}: directory not found")
+                continue
+            if (d / "spec.md").is_file() or (d / "intent.md").is_file():
+                chain_dirs.append(d)
+                continue
+            found = [
+                p
+                for p in sorted(d.iterdir())
+                if p.is_dir() and ((p / "spec.md").is_file() or (p / "intent.md").is_file())
+            ]
+            if not found:
+                errors.append(f"{arg}: no chains found (expected spec.md/intent.md or slug subdirectories)")
+            chain_dirs.extend(found)
+        if errors:
+            for err in errors:
+                print(f"error: {err}", file=sys.stderr)
+            return 1
+        total: list[str] = []
+        for td in chain_dirs:
+            total.extend(artifacts.migrate_chain(td, dry_run=dry_run))
         for a in total:
             print(f"  - {a}")
         if dry_run:

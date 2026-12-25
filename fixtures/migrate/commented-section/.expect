@@ -1,0 +1,4 @@
+migrate
+gates=lint
+eol=lf
+pass

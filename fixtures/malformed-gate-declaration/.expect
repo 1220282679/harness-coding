@@ -1,0 +1,4 @@
+fail
+err=malformed GATE-NA declaration
+err=GATE-NA(lint) missing colon
+err=GATE-NA(): empty gate

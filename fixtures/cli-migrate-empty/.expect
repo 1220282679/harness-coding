@@ -1,0 +1,4 @@
+cli
+args=--migrate empty-dir
+exit=1
+err=no chains found

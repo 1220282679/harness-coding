@@ -1,0 +1,6 @@
+gate
+task=T1
+gate=test
+exit=1
+records=0
+err=cannot append journal record

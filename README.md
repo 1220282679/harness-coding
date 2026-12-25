@@ -64,6 +64,7 @@ python scripts/artifact-check.py specs/<slug>        # validate one chain (or a 
 python scripts/artifact-check.py --flow specs/<slug> # node / next / blockers / read-only suggest
 python scripts/artifact-check.py --next specs/<slug> # task / verify / open_blocking
 python scripts/artifact-check.py --run-gate specs/<slug> T1 test  # execute registered command + journal
+python scripts/artifact-check.py --migrate specs/ [--dry-run]     # add missing GATE-NA declarations to legacy chains
 python scripts/artifact-check.py --conformance references/        # references/SKILL structure checks
 python scripts/derive-report.py specs/<slug>          # on-demand traceable view on stdout
 python scripts/find-skill.py "<query>"                # probe conditional skill libraries

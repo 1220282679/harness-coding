@@ -112,17 +112,21 @@ def run_gate(slug_dir: Path, task_id: str, gate: str, root: Path | None = None) 
     out_sha = hashlib.sha256(decoded.encode("utf-8")).hexdigest()
     ts = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     head = _git_head(work_root)
-    journal.append_record(
-        chain.evidence_path,
-        ts=ts,
-        slug=chain.slug,
-        task=task_id,
-        gate=gate,
-        cmd=cmd,
-        exit_code=exit_code,
-        out_sha=out_sha,
-        head=head,
-    )
+    try:
+        journal.append_record(
+            chain.evidence_path,
+            ts=ts,
+            slug=chain.slug,
+            task=task_id,
+            gate=gate,
+            cmd=cmd,
+            exit_code=exit_code,
+            out_sha=out_sha,
+            head=head,
+        )
+    except OSError as exc:
+        print(f"error: cannot append journal record: {exc}", file=sys.stderr)
+        return 1
     rel = _rel_journal(chain.evidence_path)
     print(f"run-gate: {task_id} {gate} exit={exit_code} out_sha={out_sha[:12]} journal={rel}")
     if exit_code == 0:

@@ -1,0 +1,9 @@
+report
+exit=0
+out=- [x] T1 (AC-1): real task; verify: echo ok; Output: ok
+out=- [ ] T2 (AC-2): second real task; verify: echo two
+out=## Remaining Risks (Deferred)
+out=- [ ] D1: deferred risk
+not_out=T7
+not_out=T8
+not_out=T9

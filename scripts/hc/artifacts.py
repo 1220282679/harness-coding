@@ -238,7 +238,7 @@ def _review_errors(review_text: str, where: str) -> list[str]:
                     f"{where}: malformed review line (expected '- R<n> [open|<level>]' or '[resolved]'): {line.strip()}"
                 )
             continue
-        rid, tag, _tail = m.groups()
+        rid, tag, tail = m.groups()
         if rid in seen_rids:
             errs.append(f"{where}: duplicate review id {rid}")
         seen_rids.add(rid)
@@ -259,6 +259,9 @@ def _review_errors(review_text: str, where: str) -> list[str]:
         if status == "open" and level not in grammar.LEVELS:
             errs.append(f"{where}: {rid} open finding needs a level (blocker/major/minor)")
             continue
+        if not tail.strip():
+            errs.append(f"{where}: {rid} review entry has no finding text")
+            continue
         if status == "open" and level in ("blocker", "major"):
             errs.append(
                 f"{where}: {rid} open {level} finding -- closing is illegal; "
@@ -269,6 +272,10 @@ def _review_errors(review_text: str, where: str) -> list[str]:
 
 def _gate_exemption_errors(task_text: str, decl_text: str, where: str, decl_where: str) -> list[str]:
     errs: list[str] = []
+    for bad in grammar.malformed_gate_declarations(decl_text):
+        errs.append(
+            f"{decl_where}: malformed GATE-NA declaration (expected '- GATE-NA(<gate>): <reason and scope>'): {bad}"
+        )
     declared: set[str] = set()
     for gate, reason in grammar.gate_declarations(decl_text):
         if gate in declared:
@@ -572,18 +579,18 @@ def _exemption_section(gates: set[str], eol: str) -> str:
 
 def _add_declarations(text: str, gates: set[str]) -> str:
     eol = "\r\n" if "\r\n" in text else "\n"
-    m = re.search(r"^## Gate Exemptions\s*$", text, re.M)
-    if not m:
-        suffix = "" if text.endswith("\n") else eol
+    bounds = grammar.active_section_bounds(text, "Gate Exemptions")
+    if bounds is None:
+        suffix = "" if text.endswith(("\n", "\r")) else eol
         return text + suffix + eol + _exemption_section(gates, eol)
-    lines = [f"- GATE-NA({g}): {MIGRATION_NOTE}" for g in sorted(gates)]
-    rest_start = m.end()
-    nxt = re.search(r"^## ", text[rest_start:], re.M)
-    insert_at = rest_start + nxt.start() if nxt else len(text)
-    prefix, rest = text[:insert_at], text[insert_at:]
-    if not prefix.endswith("\n"):
+    _start_line, end_line = bounds
+    lines = text.splitlines(keepends=True)
+    decl_lines = [f"- GATE-NA({g}): {MIGRATION_NOTE}{eol}" for g in sorted(gates)]
+    prefix = "".join(lines[:end_line])
+    rest = "".join(lines[end_line:])
+    if prefix and not prefix.endswith(("\n", "\r")):
         prefix += eol
-    return prefix + eol.join(lines) + eol + rest
+    return prefix + "".join(decl_lines) + rest
 
 
 def migrate_chain(d: Path, dry_run: bool = False) -> list[str]:

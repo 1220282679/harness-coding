@@ -1,0 +1,5 @@
+report
+exit=0
+out=## Journal Evidence
+out=evidence.jsonl cannot be read
+not_out=(no journal records)

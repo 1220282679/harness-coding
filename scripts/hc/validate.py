@@ -34,8 +34,15 @@ def adr_link_errors(chain: artifacts.Chain, root: Path) -> list[str]:
     if not chain.plan_text:
         return []
     errs: list[str] = []
+    root_resolved = root.resolve()
     for link in grammar.adr_links(chain.plan_text):
-        path = root / link
+        if Path(link).is_absolute():
+            errs.append(f"ADR link escapes repository root: {link}")
+            continue
+        path = (root / link).resolve()
+        if not path.is_relative_to(root_resolved):
+            errs.append(f"ADR link escapes repository root: {link}")
+            continue
         if not path.is_file():
             errs.append(f"ADR file missing: {link}")
             continue

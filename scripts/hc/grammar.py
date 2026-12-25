@@ -12,9 +12,9 @@ import re
 
 SLUG_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 AC_RE = re.compile(r"^\s*-\s*(AC-\d+)(?:\s*\[([^\]]+)\])?\s*:\s*(.*)$", re.M)
-AC_LIKE_RE = re.compile(r"^\s*-\s*AC")
+AC_LIKE_RE = re.compile(r"^\s*-\s*AC(?:-\d+|\d+)?(?=\s|:|\[|$)")
 TASK_RE = re.compile(r"^\s*-\s*\[([ xX])\]\s*(T\d+)\s*\(([^)]*)\)\s*:(.*)$")
-TASK_LIKE_RE = re.compile(r"^\s*-\s*(?:\[[^\]]*\]\s*T\d+|T\d+\s*\()")
+TASK_LIKE_RE = re.compile(r"^\s*-\s*(?:\[[^\]]*\]\s*)?T\d+\b")
 _FENCE_OPEN_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 REVIEW_RE = re.compile(r"^\s*-\s*(R\d+)\s*\[([^\]]+)\]\s*:?(\s*.*)$")
 REVIEW_LIKE_RE = re.compile(r"^\s*-\s*R\d+\b")
@@ -204,9 +204,13 @@ def assumption_blocks(text: str) -> list[list[str]]:
     blocks: list[list[str]] = []
     in_block = False
     for line in lines:
-        if re.match(r"^Assumptions\s*:", line):
+        header = re.match(r"^Assumptions\s*:(.*)$", line)
+        if header:
             in_block = True
             blocks.append([])
+            inline = header.group(1).strip()
+            if inline:
+                blocks[-1].append(inline)
             continue
         if not in_block:
             continue
@@ -438,3 +442,75 @@ def adr_links(plan_text: str) -> list[str]:
                 if link not in links:
                     links.append(link)
     return links
+
+
+def malformed_gate_declarations(text: str) -> list[str]:
+    """Return GATE-NA bullet lines under a declarations section that fail the declaration syntax."""
+    clean = strip_code_and_comments(text)
+    bad: list[str] = []
+    for line in clean.splitlines():
+        stripped = line.strip()
+        if re.match(r"^-\s*GATE-NA\b", stripped) and not _DECLARATION_RE.match(line):
+            bad.append(stripped)
+    return bad
+
+
+def visible_lines(text: str) -> list[str]:
+    """Return per-line text with HTML comments and fenced code blanked, keeping line count."""
+    raw = text.splitlines()
+    out: list[str] = []
+    fence_char = ""
+    fence_len = 0
+    in_comment = False
+    for line in raw:
+        if fence_len:
+            closing = re.match(rf"^ {{0,3}}{re.escape(fence_char)}{{{fence_len},}}[ \t]*$", line)
+            if closing:
+                fence_char = ""
+                fence_len = 0
+            out.append("")
+            continue
+        kept: list[str] = []
+        i = 0
+        while i < len(line):
+            if in_comment:
+                end = line.find("-->", i)
+                if end == -1:
+                    i = len(line)
+                    break
+                in_comment = False
+                i = end + 3
+            else:
+                start = line.find("<!--", i)
+                if start == -1:
+                    kept.append(line[i:])
+                    break
+                kept.append(line[i:start])
+                in_comment = True
+                i = start + 4
+        visible = "".join(kept)
+        opening = _FENCE_OPEN_RE.match(visible)
+        if opening:
+            marker, info = opening.groups()
+            if not (marker[0] == "`" and "`" in info):
+                fence_char = marker[0]
+                fence_len = len(marker)
+                out.append("")
+                continue
+        out.append(visible)
+    return out
+
+
+def active_section_bounds(text: str, name: str) -> tuple[int, int] | None:
+    """Return (heading_line, next_active_heading_line) indices for a '## <name>' section."""
+    visible = visible_lines(text)
+    start: int | None = None
+    for idx, line in enumerate(visible):
+        if start is None:
+            if re.match(rf"^## {re.escape(name)}\s*$", line):
+                start = idx
+        elif re.match(r"^## ", line):
+            return start, idx
+    if start is not None:
+        return start, len(visible)
+    return None
