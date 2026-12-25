@@ -1,0 +1,5 @@
+fail
+err=Method: not supported in intent.md (requires spec.md)
+not_err=cdd requires Evidence: journal
+not_err=Contract: header missing
+not_err=contract gate not green

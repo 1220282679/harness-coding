@@ -1,0 +1,4 @@
+predicate
+node=execute
+err=unknown verify gate 'bad'
+not_err=malformed verify clause

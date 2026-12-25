@@ -69,6 +69,7 @@ Exit codes: 0 = built and verified (or --check clean), 1 = any failure.
 
 import argparse
 import contextlib
+import io
 import os
 import re
 import shutil
@@ -315,6 +316,34 @@ def publish_bundle(out_dir: Path, stage: Path) -> tuple[bool, Path | None]:
     return True, backup
 
 
+def _zip_entries_from_sources(sources: list[tuple[Path, Path]]) -> list[tuple[str, bytes]]:
+    """Canonical (archive name, bytes) list: codepoint order, not OS path order."""
+    entries = [(f"{BUNDLE_NAME}/{rel.as_posix()}", normalize_bytes(src.read_bytes())) for rel, src in sources]
+    entries.sort(key=lambda item: item[0])
+    return entries
+
+
+def _write_zip_entries(zf: zipfile.ZipFile, entries: list[tuple[str, bytes]]) -> None:
+    for arc, data in entries:
+        info = zipfile.ZipInfo(arc, date_time=ZIP_EPOCH)
+        info.create_system = 3  # pin Unix (metadata identity)
+        info.external_attr = 0o644 << 16
+        # STORED, not DEFLATED: zlib deflate output varies across
+        # platforms/zlib builds (empirical: v2.3.7 CI bfa9986c... vs
+        # Windows e6f1a290..., same size, different bytes). A stored
+        # entry is a raw copy + CRC32 -- deterministic by construction.
+        info.compress_type = zipfile.ZIP_STORED
+        zf.writestr(info, data)
+
+
+def expected_zip_bytes(sources: list[tuple[Path, Path]]) -> bytes:
+    """Deterministic release zip bytes for the normalized allowlist (no disk writes)."""
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        _write_zip_entries(zf, _zip_entries_from_sources(sources))
+    return buf.getvalue()
+
+
 def write_zip(out_dir: Path, stage: Path, zip_stem: str) -> Path | None:
     """Write the release zip to a hidden temp sibling of the final zip.
 
@@ -324,21 +353,15 @@ def write_zip(out_dir: Path, stage: Path, zip_stem: str) -> Path | None:
     zip_path = out_dir / f"{zip_stem}.zip"
     tmp: Path | None = None
     try:
+        entries = [
+            (f"{BUNDLE_NAME}/{p.relative_to(stage).as_posix()}", p.read_bytes())
+            for p in stage.rglob("*")
+            if p.is_file()
+        ]
+        entries.sort(key=lambda item: item[0])
         tmp = _side_path(out_dir, "zip")
         with zipfile.ZipFile(tmp, "w") as zf:
-            for p in sorted(stage.rglob("*")):
-                if not p.is_file():
-                    continue
-                arc = f"{BUNDLE_NAME}/{p.relative_to(stage).as_posix()}"
-                info = zipfile.ZipInfo(arc, date_time=ZIP_EPOCH)
-                info.create_system = 3  # pin Unix (metadata identity)
-                info.external_attr = 0o644 << 16
-                # STORED, not DEFLATED: zlib deflate output varies across
-                # platforms/zlib builds (empirical: v2.3.7 CI bfa9986c... vs
-                # Windows e6f1a290..., same size, different bytes). A stored
-                # entry is a raw copy + CRC32 -- deterministic by construction.
-                info.compress_type = zipfile.ZIP_STORED
-                zf.writestr(info, p.read_bytes())
+            _write_zip_entries(zf, entries)
     except OSError as exc:
         if tmp is not None:
             _discard(tmp)
@@ -348,10 +371,25 @@ def write_zip(out_dir: Path, stage: Path, zip_stem: str) -> Path | None:
 
 
 def verify_zip(zip_path: Path, sources: list[tuple[Path, Path]]) -> list[str]:
-    """Compare an existing release zip against the normalized allowlist."""
+    """Compare an existing release zip against the normalized allowlist.
+
+    Checks entry set/order, per-entry bytes, pinned metadata (STORED,
+    ZIP_EPOCH, create_system, external_attr, no extra fields), and finally the
+    whole file bytes against a deterministic in-memory rebuild, so a
+    re-compressed or re-timestamped zip with unchanged content is still drift.
+    """
     if not zip_path.is_file():
         return [f"release zip missing: {zip_path}"]
-    expected = {f"{BUNDLE_NAME}/{rel.as_posix()}": normalize_bytes(src.read_bytes()) for rel, src in sources}
+    try:
+        actual_bytes = zip_path.read_bytes()
+    except OSError as exc:
+        return [f"cannot read release zip {zip_path}: {exc}"]
+    try:
+        entries = _zip_entries_from_sources(sources)
+        want_bytes = expected_zip_bytes(sources)
+    except OSError as exc:
+        return [f"cannot read source file for release zip verification: {exc}"]
+    expected = dict(entries)
     errs: list[str] = []
     try:
         with zipfile.ZipFile(zip_path) as zf:
@@ -361,11 +399,30 @@ def verify_zip(zip_path: Path, sources: list[tuple[Path, Path]]) -> list[str]:
                 errs.append(f"missing from release zip: {name}")
             for name in sorted(actual - set(expected)):
                 errs.append(f"unexpected extra in release zip: {name}")
+            if len(names) != len(actual):
+                errs.append("release zip contains duplicate entries")
+            elif actual == set(expected) and names != list(expected):
+                errs.append("release zip entries are not in canonical order")
+            for info in zf.infolist():
+                if info.compress_type != zipfile.ZIP_STORED:
+                    errs.append(f"release zip entry is not STORED: {info.filename}")
+                if info.date_time != ZIP_EPOCH:
+                    errs.append(f"release zip entry timestamp is not pinned: {info.filename}")
+                if info.create_system != 3:
+                    errs.append(f"release zip entry create_system is not 3: {info.filename}")
+                if info.external_attr != 0o644 << 16:
+                    errs.append(f"release zip entry external_attr is not 0644: {info.filename}")
+                if info.extra:
+                    errs.append(f"release zip entry has extra metadata: {info.filename}")
+            if zf.comment:
+                errs.append("release zip has an archive comment")
             for name in sorted(set(expected) & actual):
                 if zf.read(name) != expected[name]:
                     errs.append(f"release zip entry differs from normalized source: {name}")
     except (OSError, zipfile.BadZipFile) as exc:
         return [f"cannot read release zip {zip_path}: {exc}"]
+    if not errs and actual_bytes != want_bytes:
+        errs.append("release zip bytes differ from the deterministic rebuild")
     return errs
 
 

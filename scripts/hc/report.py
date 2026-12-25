@@ -15,7 +15,12 @@ BASE_CANDIDATES = ("origin/main", "origin/master", "main", "master")
 
 
 def git(*args: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(["git", *args], capture_output=True, text=True, check=False)
+    try:
+        return subprocess.run(["git", *args], capture_output=True, text=True, check=False)
+    except OSError as exc:
+        # No git on PATH (or not executable): behave like a failed git command so
+        # pick_base()/diff degrade to the documented "(no base ref found ...)".
+        return subprocess.CompletedProcess[str](["git", *args], 127, "", str(exc))
 
 
 def pick_base() -> str | None:
@@ -57,8 +62,9 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
 
     d = Path(args.task_dir)
-    if not d.is_dir():
-        print(f"error: task directory not found: {d}", file=sys.stderr)
+    precondition = artifacts.directory_precondition(d)
+    if precondition is not None:
+        print(f"error: {precondition}", file=sys.stderr)
         return 1
 
     chain = artifacts.load_chain(d)

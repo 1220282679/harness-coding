@@ -1,0 +1,6 @@
+cli
+args=notes.txt
+exit=1
+out=not a directory: notes.txt
+out=FAIL
+not_out=no task artifacts

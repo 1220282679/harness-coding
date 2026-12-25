@@ -1,0 +1,6 @@
+cli
+args=--next missing-slug
+exit=1
+err=error: task directory not found: missing-slug
+not_out=no artifacts found
+not_out=task: none

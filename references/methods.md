@@ -6,7 +6,7 @@ description: Method modules for harness-coding v3. The default sdd core uses ful
 
 # Method Modules (v3)
 
-The methodology core is `sdd`. Modules are opt-in and mechanical: they activate only when the full `spec.md` header declares `Method:` with the module name. The `standard` shape (`intent.md`) does not support `Method:`; use full shape to declare modules.
+The methodology core is `sdd`. Modules are opt-in and mechanical: they activate only when the full `spec.md` header declares `Method:` with the module name. The `standard` shape (`intent.md`) does not support `Method:`; use full shape to declare modules. In standard shape the header is reported as unsupported and no method module runs (`cdd`/`tdd`/etc. module errors are not added).
 
 Header syntax (above the first `##` heading in `spec.md`):
 
@@ -16,7 +16,7 @@ Evidence: journal
 Contract: docs/contracts/openapi.yaml
 ```
 
-`Method:` values are comma- or space-separated and must come from `sdd`, `adr`, `cdd`, `bdd`, `tdd`. An absent `Method:` means `sdd`. An unknown value is always a validation error (`unknown Method: <value>`). An undeclared module's syntax is ignored rather than rejected, except always-on checks noted below.
+`Method:` values are comma- or space-separated and must come from `sdd`, `adr`, `cdd`, `bdd`, `tdd`. An absent `Method:` means `sdd`; an empty `Method:` value is a validation error (`empty 'Method:' value (omit the field for the default sdd)`) rather than a silent fallback. An unknown value is always a validation error (`unknown Method: <value>`). An undeclared module's syntax is ignored rather than rejected, except always-on checks noted below.
 
 ## sdd core
 
@@ -28,7 +28,7 @@ Contract: docs/contracts/openapi.yaml
 
 - Enable with `Method:` containing `adr` (for example `Method: sdd, adr`).
 - A plan decision line links an ADR file with the arrow form: `- AD-1: <decision> → docs/adr/0001-<name>.md`. At least one linked ADR is required when `adr` is declared.
-- Each linked file is validated whenever any plan carries such a link, even if `adr` is not declared: the file must exist under the repository root and contain the five sections `## Status`, `## Context`, `## Decision`, `## Consequences`, and `## Reversal cost`.
+- Each linked file is validated whenever any plan carries such a link, even if `adr` is not declared: the file must exist under the repository root and contain the five active sections `## Status`, `## Context`, `## Decision`, `## Consequences`, and `## Reversal cost` (headings inside HTML comments or fenced code blocks do not count).
 - Template: `references/templates/adr.md`.
 
 ## cdd

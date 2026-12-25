@@ -160,6 +160,7 @@ def _full_execute(chain: artifacts.Chain, root: Path) -> list[str]:
     _ = root
     where = f"{chain.slug_dir.as_posix()}/tasks.md"
     errs = artifacts.task_errors(chain, where)
+    errs.extend(artifacts.verify_tag_errors(chain))
     errs.extend(artifacts.gate_exemption_errors(chain))
     if chain.declares_journal:
         errs.extend(validate.evidence_errors(chain))
@@ -180,6 +181,7 @@ def _standard_execute(chain: artifacts.Chain, root: Path) -> list[str]:
     errs = artifacts.task_errors(chain, where)
     if not chain.tasks:
         errs.append(f"{where}: no task lines found")
+    errs.extend(artifacts.verify_tag_errors(chain))
     errs.extend(artifacts.gate_exemption_errors(chain))
     return errs
 

@@ -1,0 +1,8 @@
+cli
+args=--migrate specs/legacy-page
+readonly=specs/legacy-page/intent.md
+exit=1
+err=cannot write
+err=specs/legacy-page/intent.md
+not_out=action(s) applied
+unchanged=1

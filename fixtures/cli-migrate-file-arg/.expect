@@ -1,0 +1,5 @@
+cli
+args=--migrate specs/not-a-dir.txt
+exit=1
+err=not a directory: specs/not-a-dir.txt
+not_out=no chains found

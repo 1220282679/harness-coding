@@ -1,0 +1,6 @@
+cli
+args=.
+cwd=specs/cli-validate-dot-in-slug
+exit=0
+out=[PASS] .
+not_out=ADR file missing

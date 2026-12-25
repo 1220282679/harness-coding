@@ -1,4 +1,6 @@
 cli
 args=empty-dir
 exit=1
-err=no task artifacts
+out=no task artifacts
+out=FAIL
+not_out=Traceback

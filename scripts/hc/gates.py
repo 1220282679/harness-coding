@@ -92,8 +92,9 @@ def run_gate(slug_dir: Path, task_id: str, gate: str, root: Path | None = None) 
     if gate not in grammar.RUN_GATES:
         print(f"unknown gate '{gate}'", file=sys.stderr)
         return 2
-    if not slug_dir.is_dir():
-        print(f"task directory not found: {slug_dir}", file=sys.stderr)
+    precondition = artifacts.directory_precondition(slug_dir)
+    if precondition is not None:
+        print(precondition, file=sys.stderr)
         return 2
     chain = artifacts.load_chain(slug_dir)
     if chain is None:

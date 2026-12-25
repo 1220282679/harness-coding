@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import re
 from pathlib import Path
 
 from hc import artifacts, grammar, journal, modules
@@ -56,7 +55,7 @@ def adr_link_errors(chain: artifacts.Chain, root: Path) -> list[str]:
             errs.append(f"ADR file missing: {link}")
             continue
         for name in ADR_SECTIONS:
-            if not re.search(rf"^## {re.escape(name)}\s*$", text, re.M):
+            if not grammar.has_section(text, name):
                 errs.append(f"ADR {link} missing section: {name}")
     return errs
 

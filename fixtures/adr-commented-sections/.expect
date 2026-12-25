@@ -1,0 +1,6 @@
+fail
+err=ADR docs/adr/0001-format.md missing section: Status
+err=ADR docs/adr/0001-format.md missing section: Context
+err=ADR docs/adr/0001-format.md missing section: Decision
+err=ADR docs/adr/0001-format.md missing section: Consequences
+err=ADR docs/adr/0001-format.md missing section: Reversal cost

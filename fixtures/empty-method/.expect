@@ -1,0 +1,3 @@
+fail
+err=empty 'Method:' value (omit the field for the default sdd)
+not_err=unknown Method

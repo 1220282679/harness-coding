@@ -1,0 +1,5 @@
+cli
+args=--flow missing-slug
+exit=1
+err=error: task directory not found: missing-slug
+not_out=no artifacts found

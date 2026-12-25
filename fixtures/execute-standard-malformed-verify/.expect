@@ -1,0 +1,5 @@
+predicate
+node=execute
+err=malformed verify clause
+err=verify[test: echo ok
+not_err=no task lines found

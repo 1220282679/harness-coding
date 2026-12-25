@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 import contextlib
 import io
 import os
@@ -10,6 +11,7 @@ from pathlib import Path
 import re
 import shlex
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -17,6 +19,50 @@ import tempfile
 from hc import artifacts, conformance, flow, gates, report, validate
 
 ROOT = Path(__file__).resolve().parent.parent.parent
+
+
+def _infer_root(task_dir: Path) -> Path:
+    """Repository root for a task directory: <repo>/specs/<slug> -> <repo>; else cwd."""
+    resolved = task_dir.resolve()
+    if resolved.parent.name == "specs":
+        return resolved.parent.parent
+    return Path.cwd()
+
+
+@contextlib.contextmanager
+def _readonly_file(path: Path) -> Iterator[None]:
+    """Make a file unwritable for the duration of a CLI fixture run."""
+    mode = path.stat().st_mode
+    os.chmod(path, stat.S_IREAD)
+    try:
+        yield
+    finally:
+        os.chmod(path, mode)
+
+
+@contextlib.contextmanager
+def _unreadable_file(path: Path) -> Iterator[None]:
+    """Make a file unreadable for the duration of a CLI fixture run (POSIX chmod / Windows lock)."""
+    if sys.platform == "win32":
+        import msvcrt
+
+        handle = path.open("r+b")
+        handle.seek(0)
+        msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+        try:
+            yield
+        finally:
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+            handle.close()
+    else:
+        mode = path.stat().st_mode
+        os.chmod(path, 0)
+        try:
+            yield
+        finally:
+            os.chmod(path, mode)
+
 
 USAGE = (
     "usage: artifact-check.py <specs_dir>... | --fixtures <dir> | --migrate <specs_dir>... [--dry-run] "
@@ -50,11 +96,13 @@ def _parse_expect(
 ) -> tuple[dict[str, str], list[str], list[str], list[str], list[str]]:
     """Parse a kind-headed .expect file strictly.
 
-    Returns (kv, out_substrings, err_substrings, not_out_substrings, errors).
+    Returns (kv, out_substrings, err_substrings, not_out/not_err substrings, errors).
     Unknown keys, unrecognized lines, duplicate single-valued keys, and empty
-    repeatable assertions are errors. Repeatable out=/err=/not_out= keys are
-    recognized regardless of spaces around '=' so an assertion can never land
-    in the ignored single-valued map.
+    repeatable assertions are errors. Repeatable out=/err=/not_out=/not_err= keys
+    are recognized regardless of spaces around '=' so an assertion can never
+    land in the ignored single-valued map. not_out= and not_err= share the
+    negative-assertion slot: runners that allow only one of them interpret it
+    against their own stream (output or errors).
     """
     try:
         lines = _expect_lines(case / ".expect")
@@ -78,7 +126,7 @@ def _parse_expect(
         if not key:
             errors.append(f"unrecognized .expect line: {line!r}")
             continue
-        if key in ("out", "err", "not_out"):
+        if key in ("out", "err", "not_out", "not_err"):
             if key not in allowed_keys:
                 errors.append(f"unknown .expect key '{key}' (allowed: {allowed})")
             elif not value:
@@ -254,8 +302,11 @@ def _run_next_fixture(case: Path) -> tuple[bool, str]:
 
 
 def _run_report_fixture(case: Path) -> tuple[bool, str]:
-    expected, outs, errs, not_outs, parse_errors = _parse_expect(case, {"exit", "out", "err", "not_out"})
+    expected, outs, errs, not_outs, parse_errors = _parse_expect(case, {"exit", "out", "err", "not_out", "nogit"})
     want_exit = _int_value(expected, "exit", parse_errors)
+    nogit = expected.get("nogit")
+    if nogit is not None and nogit not in ("0", "1"):
+        parse_errors.append(f"invalid .expect value for 'nogit': {nogit!r} (expected '0' or '1')")
     if parse_errors:
         return False, "; ".join(parse_errors)
     with tempfile.TemporaryDirectory() as tmp:
@@ -267,22 +318,36 @@ def _run_report_fixture(case: Path) -> tuple[bool, str]:
         out_buf = io.StringIO()
         err_buf = io.StringIO()
         old_ceiling = os.environ.get("GIT_CEILING_DIRECTORIES")
+        old_path = os.environ.get("PATH")
         os.environ["GIT_CEILING_DIRECTORIES"] = str(work.parent)
+        if nogit == "1":
+            os.environ["PATH"] = ""
+        crash: str | None = None
         try:
             with (
                 contextlib.chdir(work),
                 contextlib.redirect_stdout(out_buf),
                 contextlib.redirect_stderr(err_buf),
             ):
-                got_exit = report.main([str(slug_dir)])
+                try:
+                    got_exit = report.main([str(slug_dir)])
+                except Exception as exc:  # fixture reports crashes as failures, never aborts the suite
+                    crash = f"{type(exc).__name__}: {exc}"
+                    got_exit = -1
         finally:
             if old_ceiling is None:
                 os.environ.pop("GIT_CEILING_DIRECTORIES", None)
             else:
                 os.environ["GIT_CEILING_DIRECTORIES"] = old_ceiling
+            if old_path is None:
+                os.environ.pop("PATH", None)
+            else:
+                os.environ["PATH"] = old_path
         output = out_buf.getvalue()
         err_output = err_buf.getvalue()
     details: list[str] = []
+    if crash is not None:
+        details.append(f"report raised {crash}")
     if want_exit is not None and got_exit != want_exit:
         details.append(f"exit={got_exit} want {want_exit}")
     for want in outs:
@@ -297,13 +362,52 @@ def _run_report_fixture(case: Path) -> tuple[bool, str]:
     return not details, "; ".join(details)
 
 
+def _run_predicate_fixture(case: Path) -> tuple[bool, str]:
+    expected, _outs, want_errs, not_errs, parse_errors = _parse_expect(case, {"node", "err", "not_err"})
+    if "node" not in expected:
+        parse_errors.append("missing required .expect key 'node'")
+    if parse_errors:
+        return False, "; ".join(parse_errors)
+    node = expected["node"]
+    with tempfile.TemporaryDirectory() as tmp:
+        work = Path(tmp) / case.name
+        shutil.copytree(case, work)
+        slug_dir = _slug_dir(work)
+        if slug_dir is None:
+            return False, "predicate fixture has no specs/<slug> directory"
+        chain = artifacts.load_chain(slug_dir)
+        if chain is None:
+            return False, "predicate fixture has no chain artifacts"
+        try:
+            cfg_path = work / "references" / "flow.toml"
+            cfg = flow.load_flow(work / "references") if cfg_path.is_file() else flow.load_flow()
+        except flow.FlowConfigError as exc:
+            return False, f"flow config error: {exc}"
+        profile_name = flow.infer_profile(cfg, slug_dir)
+        if profile_name is None:
+            return False, "predicate fixture profile could not be inferred"
+        predicate = flow.PREDICATES.get((profile_name, node))
+        if predicate is None:
+            return False, f"no {profile_name} predicate for node {node!r}"
+        errs = predicate(chain, work)
+    details: list[str] = []
+    for want in want_errs:
+        if not any(want in err for err in errs):
+            details.append(f"missing error substring: {want} (errors={errs!r})")
+    for unwanted in not_errs:
+        if any(unwanted in err for err in errs):
+            details.append(f"unexpected error substring: {unwanted}")
+    return not details, "; ".join(details)
+
+
 def _snapshot(root: Path) -> dict[str, bytes]:
     return {p.relative_to(root).as_posix(): p.read_bytes() for p in sorted(root.rglob("*")) if p.is_file()}
 
 
 def _run_cli_fixture(case: Path) -> tuple[bool, str]:
-    expected, outs, errs, _not_outs, parse_errors = _parse_expect(
-        case, {"args", "exit", "out", "err", "not_out", "unchanged"}
+    expected, outs, errs, not_outs, parse_errors = _parse_expect(
+        case,
+        {"args", "exit", "out", "err", "not_out", "unchanged", "cwd", "readonly", "unreadable"},
     )
     want_exit = _int_value(expected, "exit", parse_errors)
     want_unchanged = expected.get("unchanged")
@@ -319,17 +423,37 @@ def _run_cli_fixture(case: Path) -> tuple[bool, str]:
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp) / case.name
         shutil.copytree(case, work)
+        work_root = work.resolve()
+        run_cwd = work
+        cwd_value = expected.get("cwd")
+        if cwd_value:
+            candidate = (work / cwd_value).resolve()
+            if not candidate.is_relative_to(work_root) or not candidate.is_dir():
+                return False, f"invalid cwd= value: {cwd_value!r}"
+            run_cwd = candidate
+        guards: list[contextlib.AbstractContextManager[None]] = []
+        for key, factory in (("readonly", _readonly_file), ("unreadable", _unreadable_file)):
+            rel = expected.get(key)
+            if not rel:
+                continue
+            target = (work / rel).resolve()
+            if not target.is_relative_to(work_root) or not target.is_file():
+                return False, f"invalid {key}= target: {rel!r}"
+            guards.append(factory(target))
         before = _snapshot(work) if expected.get("unchanged") == "1" else None
         script = ROOT / "scripts" / "artifact-check.py"
-        proc = subprocess.run(
-            [sys.executable, str(script), *args],
-            cwd=work,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            check=False,
-        )
+        with contextlib.ExitStack() as stack:
+            for guard in guards:
+                stack.enter_context(guard)
+            proc = subprocess.run(
+                [sys.executable, str(script), *args],
+                cwd=run_cwd,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                check=False,
+            )
         changed = before is not None and _snapshot(work) != before
     details: list[str] = []
     if want_exit is not None and proc.returncode != want_exit:
@@ -339,11 +463,11 @@ def _run_cli_fixture(case: Path) -> tuple[bool, str]:
     for want in outs:
         if want not in proc.stdout:
             details.append(f"missing stdout substring: {want} (stdout={proc.stdout!r})")
-    combined = proc.stdout + proc.stderr
     for want in errs:
-        if want not in combined:
-            details.append(f"missing output substring: {want} (output={combined!r})")
-    for unwanted in _not_outs:
+        if want not in proc.stderr:
+            details.append(f"missing stderr substring: {want} (stderr={proc.stderr!r})")
+    combined = proc.stdout + proc.stderr
+    for unwanted in not_outs:
         if unwanted in combined:
             details.append(f"unexpected output substring: {unwanted}")
     return not details, "; ".join(details)
@@ -417,7 +541,7 @@ def run_fixtures(fixdir: str) -> int:
             print(f"[SKIP] {case.name}: migrate fixture (run via --migrate-fixtures)")
             skipped += 1
             continue
-        if kind in ("flow", "gate", "next", "report", "cli", "conformance"):
+        if kind in ("flow", "gate", "next", "report", "cli", "conformance", "predicate"):
             if kind == "flow":
                 ok, detail = _run_flow_fixture(case)
             elif kind == "gate":
@@ -428,6 +552,8 @@ def run_fixtures(fixdir: str) -> int:
                 ok, detail = _run_report_fixture(case)
             elif kind == "cli":
                 ok, detail = _run_cli_fixture(case)
+            elif kind == "predicate":
+                ok, detail = _run_predicate_fixture(case)
             else:
                 ok, detail = _run_conformance_fixture(case)
             print(f"[{'PASS' if ok else 'FAIL'}] fixture {case.name} (expect {kind}, got {kind})")
@@ -442,8 +568,8 @@ def run_fixtures(fixdir: str) -> int:
             print(f"[FAIL] fixture {case.name}: unknown .expect type {kind!r}")
             failures.append(case.name)
             continue
-        allowed = {"err"} if kind == "fail" else set()
-        _expected, _outs, want_errs, _not_outs, parse_errors = _parse_expect(case, allowed)
+        allowed = {"err", "not_err"} if kind == "fail" else set()
+        _expected, _outs, want_errs, not_errs, parse_errors = _parse_expect(case, allowed)
         if parse_errors:
             print(f"[FAIL] fixture {case.name}: malformed .expect: {'; '.join(parse_errors)}")
             failures.append(case.name)
@@ -459,12 +585,15 @@ def run_fixtures(fixdir: str) -> int:
             errs.extend(validate.validate(task_dir, case))
         passed = not errs
         missing = [w for w in want_errs if not any(w in e for e in errs)]
-        ok = passed == (kind == "pass") and not missing
+        unexpected = [w for w in not_errs if any(w in e for e in errs)]
+        ok = passed == (kind == "pass") and not missing and not unexpected
         print(f"[{'PASS' if ok else 'FAIL'}] fixture {case.name} (expect {kind}, got {'pass' if passed else 'fail'})")
         for e in errs:
             print(f"       - {e}")
         for w in missing:
             print(f"       - expected error substring not reported: {w}")
+        for w in unexpected:
+            print(f"       - unexpected error substring reported: {w}")
         if ok:
             matched += 1
         else:
@@ -558,28 +687,46 @@ def run_migrate_fixtures(fixdir: str) -> int:
                 if specs.is_dir()
                 else {}
             )
-            first_pass = [artifacts.migrate_chain(td) for td in chains]
-            actions = [a for acts, _skips in first_pass for a in acts]
-            skipped = [s for _acts, skips in first_pass for s in skips]
-            got_gates = set(re.findall(r"GATE-NA\((\w+)\)", " ".join(actions)))
-            errs = [e for td in chains for e in validate.validate(td, work)]
-            second_pass = [artifacts.migrate_chain(td) for td in chains]
-            rerun = [a for acts, _skips in second_pass for a in acts]
+            migrate_error: str | None = None
+            actions: list[str] = []
+            skipped: list[str] = []
+            got_gates: set[str] = set()
+            errs: list[str] = []
+            rerun: list[str] = []
             eol_errors: list[str] = []
-            if specs.is_dir():
-                for fpath in sorted(p for p in specs.rglob("*") if p.is_file()):
-                    rel = fpath.relative_to(work)
-                    after = _eol_style(fpath.read_bytes())
-                    before = before_eol.get(rel)
-                    if before is not None and after != before:
-                        eol_errors.append(f"{rel.as_posix()}: EOL changed from {before} to {after}")
-                    if want_eol is not None and after != want_eol:
-                        eol_errors.append(f"{rel.as_posix()}: EOL is {after}, expected {want_eol}")
-        ok = got_gates == expected_gates and not errs and not rerun and not skipped and not eol_errors
+            try:
+                first_pass = [artifacts.migrate_chain(td) for td in chains]
+                actions = [a for acts, _skips in first_pass for a in acts]
+                skipped = [s for _acts, skips in first_pass for s in skips]
+                got_gates = set(re.findall(r"GATE-NA\((\w+)\)", " ".join(actions)))
+                errs = [e for td in chains for e in validate.validate(td, work)]
+                second_pass = [artifacts.migrate_chain(td) for td in chains]
+                rerun = [a for acts, _skips in second_pass for a in acts]
+                if specs.is_dir():
+                    for fpath in sorted(p for p in specs.rglob("*") if p.is_file()):
+                        rel = fpath.relative_to(work)
+                        after = _eol_style(fpath.read_bytes())
+                        before = before_eol.get(rel)
+                        if before is not None and after != before:
+                            eol_errors.append(f"{rel.as_posix()}: EOL changed from {before} to {after}")
+                        if want_eol is not None and after != want_eol:
+                            eol_errors.append(f"{rel.as_posix()}: EOL is {after}, expected {want_eol}")
+            except artifacts.MigrationError as exc:
+                migrate_error = str(exc)
+        ok = (
+            got_gates == expected_gates
+            and not errs
+            and not rerun
+            and not skipped
+            and not eol_errors
+            and migrate_error is None
+        )
         print(
             f"[{'PASS' if ok else 'FAIL'}] migrate fixture {case.name} "
             f"(expect gates {sorted(expected_gates) or '[]'}, got {sorted(got_gates) or '[]'})"
         )
+        if migrate_error is not None:
+            print(f"       - migration raised MigrationError: {migrate_error}")
         for a in actions:
             print(f"       - {a}")
         for s in skipped:
@@ -606,11 +753,11 @@ def run_migrate_fixtures(fixdir: str) -> int:
 
 def _run_validate(args: list[str]) -> int:
     all_errs: list[str] = []
-    root = Path.cwd()
     for arg in args:
         d = Path(arg)
-        if not d.is_dir():
-            all_errs.append(f"{d}: directory not found")
+        precondition = artifacts.directory_precondition(d)
+        if precondition is not None:
+            all_errs.append(precondition)
             continue
         if (d / "spec.md").is_file() or (d / "intent.md").is_file():
             task_dirs = [d]
@@ -620,7 +767,7 @@ def _run_validate(args: list[str]) -> int:
             all_errs.append(f"{d}: no task artifacts found (expected spec.md/intent.md or slug subdirectories)")
             continue
         for td in task_dirs:
-            errs = validate.validate(td, root)
+            errs = validate.validate(td, _infer_root(td))
             print(f"[{'PASS' if not errs else 'FAIL'}] {td.as_posix()}")
             all_errs.extend(errs)
     for e in all_errs:
@@ -654,8 +801,12 @@ def main(argv: list[str]) -> int:
         if len(rest) != 1:
             return _usage_error("--flow expects exactly one slug directory")
         slug_dir = Path(rest[0])
+        precondition = artifacts.directory_precondition(slug_dir)
+        if precondition is not None:
+            print(f"error: {precondition}", file=sys.stderr)
+            return 1
         try:
-            proj = flow.project(slug_dir, Path.cwd())
+            proj = flow.project(slug_dir, _infer_root(slug_dir))
         except flow.FlowConfigError as exc:
             print(f"error: {exc}", file=sys.stderr)
             return 1
@@ -668,10 +819,14 @@ def main(argv: list[str]) -> int:
         if len(rest) != 1:
             return _usage_error("--next expects exactly one slug directory")
         slug_dir = Path(rest[0])
+        precondition = artifacts.directory_precondition(slug_dir)
+        if precondition is not None:
+            print(f"error: {precondition}", file=sys.stderr)
+            return 1
         if artifacts.load_chain(slug_dir) is None:
             print("no artifacts found (no spec.md or intent.md to project)", file=sys.stderr)
         try:
-            lines, code = flow.next_projection(slug_dir, Path.cwd())
+            lines, code = flow.next_projection(slug_dir, _infer_root(slug_dir))
         except flow.FlowConfigError as exc:
             print(f"error: {exc}", file=sys.stderr)
             return 1
@@ -681,7 +836,8 @@ def main(argv: list[str]) -> int:
     if mode == "--run-gate":
         if len(rest) != 3:
             return _usage_error("--run-gate expects <slug_dir> <T-id> <gate>")
-        return gates.run_gate(Path(rest[0]), rest[1], rest[2], Path.cwd())
+        slug_dir = Path(rest[0])
+        return gates.run_gate(slug_dir, rest[1], rest[2], _infer_root(slug_dir))
     if mode == "--migrate":
         dry_run = False
         dirs: list[str] = []
@@ -698,8 +854,9 @@ def main(argv: list[str]) -> int:
         errors: list[str] = []
         for arg in dirs:
             d = Path(arg)
-            if not d.is_dir():
-                errors.append(f"{arg}: directory not found")
+            precondition = artifacts.directory_precondition(d)
+            if precondition is not None:
+                errors.append(precondition)
                 continue
             if (d / "spec.md").is_file() or (d / "intent.md").is_file():
                 chain_dirs.append(d)
@@ -718,10 +875,16 @@ def main(argv: list[str]) -> int:
             return 1
         total: list[str] = []
         skipped: list[str] = []
-        for td in chain_dirs:
-            actions, skips = artifacts.migrate_chain(td, dry_run=dry_run)
-            total.extend(actions)
-            skipped.extend(skips)
+        try:
+            for td in chain_dirs:
+                actions, skips = artifacts.migrate_chain(td, dry_run=dry_run)
+                total.extend(actions)
+                skipped.extend(skips)
+        except artifacts.MigrationError as exc:
+            for a in total:
+                print(f"  - {a}")
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
         for a in total:
             print(f"  - {a}")
         for s in skipped:

@@ -4,11 +4,23 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 import json
 from pathlib import Path
 from typing import Any, cast
 
 from hc import grammar
+
+
+def _valid_ts(value: str) -> bool:
+    """Shape plus real calendar/time check (rejects 2026-13-45T99:99:99Z)."""
+    if not grammar.TS_RE.match(value):
+        return False
+    try:
+        datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ")
+    except ValueError:
+        return False
+    return True
 
 
 @dataclass(frozen=True)
@@ -50,7 +62,7 @@ def _parse_line(obj: object, line_no: int, expected_slug: str | None) -> tuple[R
             failed_fields = True
             continue
         if name == "ts":
-            if not grammar.TS_RE.match(val):
+            if not _valid_ts(val):
                 errs.append(prefix + "invalid ts")
                 failed_fields = True
                 continue

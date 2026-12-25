@@ -1,0 +1,4 @@
+fail
+err=malformed acceptance criterion line
+err=AC-12x: letter suffix on an AC label
+err=AC-1x: letter suffix on a shorter AC label

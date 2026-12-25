@@ -61,6 +61,10 @@ class Chain:
 
     @property
     def methods(self) -> list[str]:
+        if self.profile != "full":
+            # standard intent.md declares no Method: modules; header validation
+            # reports the unsupported header without cascading module errors.
+            return ["sdd"]
         valid, _invalid = grammar.parse_methods(self.header_fields.get("Method", ""))
         return valid or ["sdd"]
 
@@ -79,18 +83,29 @@ def _read(path: Path) -> str:
 
 
 def _read_preserving_eol(path: Path) -> str:
+    """Read text without newline translation; OSError propagates (migration must abort)."""
     if not path.is_file():
         return ""
-    try:
-        with path.open("r", encoding="utf-8", errors="replace", newline="") as fh:
-            return fh.read()
-    except OSError:
-        return ""
+    with path.open("r", encoding="utf-8", errors="replace", newline="") as fh:
+        return fh.read()
 
 
 def _write_preserving_eol(path: Path, text: str) -> None:
     with path.open("w", encoding="utf-8", newline="") as fh:
         fh.write(text)
+
+
+class MigrationError(RuntimeError):
+    """A migration read or write failed; the chain must not be reported as migrated."""
+
+
+def directory_precondition(path: Path) -> str | None:
+    """Return the shared CLI path error for a missing path or a non-directory, else None."""
+    if not path.exists():
+        return f"task directory not found: {path.as_posix()}"
+    if not path.is_dir():
+        return f"not a directory: {path.as_posix()}"
+    return None
 
 
 def load_chain(slug_dir: Path) -> Chain | None:
@@ -408,6 +423,9 @@ def _header_field_errors(chain: Chain) -> list[str]:
         errs.extend(duplicate_field_errors(chain.spec_text, ("Requirement",), owning_where))
         for field_name, value in entries:
             if field_name == "Method":
+                if not value.strip():
+                    errs.append(f"{owning_where}: empty 'Method:' value (omit the field for the default sdd)")
+                    continue
                 _valid, invalid_methods = grammar.parse_methods(value)
                 for method in invalid_methods:
                     errs.append(f"{owning_where}: unknown Method: {method}")
@@ -449,7 +467,8 @@ def _assumption_errors(chain: Chain) -> tuple[list[str], bool]:
     return errs, safety
 
 
-def _verify_tag_errors(chain: Chain) -> list[str]:
+def verify_tag_errors(chain: Chain) -> list[str]:
+    """Verify/Output/TDD-NA clause syntax errors; shared by draft and execute predicates."""
     errs: list[str] = []
     w = chain.slug_dir.as_posix()
     task_where = f"{w}/{'tasks.md' if chain.profile == 'full' else 'intent.md'}"
@@ -489,7 +508,7 @@ def _structural_field_errors(chain: Chain) -> tuple[list[str], bool]:
     errs = _header_field_errors(chain)
     assumption_errs, safety = _assumption_errors(chain)
     errs.extend(assumption_errs)
-    errs.extend(_verify_tag_errors(chain))
+    errs.extend(verify_tag_errors(chain))
     return errs, safety
 
 
@@ -602,17 +621,28 @@ def _skipped_line(d: Path, gate: str) -> str:
 
 
 def migrate_chain(d: Path, dry_run: bool = False) -> tuple[list[str], list[str]]:
-    """Return (applied actions, skipped unknown-gate lines) for one chain."""
+    """Return (applied actions, skipped unknown-gate lines) for one chain.
+
+    Raises MigrationError when a file cannot be read or written; a failed read
+    never falls back to empty text (which would overwrite the chain).
+    """
     actions: list[str] = []
     skipped: list[str] = []
     names = {p.name for p in d.iterdir() if p.is_file()}
     if "spec.md" in names:
         spec_path = d / "spec.md"
-        spec = _read_preserving_eol(spec_path)
+        try:
+            spec = _read_preserving_eol(spec_path)
+        except OSError as exc:
+            raise MigrationError(f"cannot read {spec_path.as_posix()}: {exc}") from exc
         used: set[str] = set()
         unknown: set[str] = set()
         if "tasks.md" in names:
-            tasks = _read_preserving_eol(d / "tasks.md")
+            tasks_path = d / "tasks.md"
+            try:
+                tasks = _read_preserving_eol(tasks_path)
+            except OSError as exc:
+                raise MigrationError(f"cannot read {tasks_path.as_posix()}: {exc}") from exc
             spec_used, spec_unknown = undeclared_gate_uses(tasks, grammar.section(spec, "Gate Exemptions"))
             used |= spec_used
             unknown |= spec_unknown
@@ -620,14 +650,23 @@ def migrate_chain(d: Path, dry_run: bool = False) -> tuple[list[str], list[str]]
             actions.append(f"{d.as_posix()}: spec declares {', '.join(f'GATE-NA({g})' for g in sorted(used))}")
         skipped.extend(_skipped_line(d, gate) for gate in sorted(unknown))
         if used and not dry_run:
-            _write_preserving_eol(spec_path, _add_declarations(spec, used))
+            try:
+                _write_preserving_eol(spec_path, _add_declarations(spec, used))
+            except OSError as exc:
+                raise MigrationError(f"cannot write {spec_path.as_posix()}: {exc}") from exc
     elif "intent.md" in names:
         path = d / "intent.md"
-        text = _read_preserving_eol(path)
+        try:
+            text = _read_preserving_eol(path)
+        except OSError as exc:
+            raise MigrationError(f"cannot read {path.as_posix()}: {exc}") from exc
         used, unknown = undeclared_gate_uses(text, grammar.section(text, "Gate Exemptions"))
         if used:
             actions.append(f"{d.as_posix()}: intent declares {', '.join(f'GATE-NA({g})' for g in sorted(used))}")
         skipped.extend(_skipped_line(d, gate) for gate in sorted(unknown))
         if used and not dry_run:
-            _write_preserving_eol(path, _add_declarations(text, used))
+            try:
+                _write_preserving_eol(path, _add_declarations(text, used))
+            except OSError as exc:
+                raise MigrationError(f"cannot write {path.as_posix()}: {exc}") from exc
     return actions, skipped

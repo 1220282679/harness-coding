@@ -12,9 +12,11 @@ import re
 
 SLUG_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 AC_RE = re.compile(r"^\s*-\s*(AC-\d+)(?:\s*\[([^\]]+)\])?\s*:\s*(.*)$", re.M)
-AC_LIKE_RE = re.compile(r"^\s*-\s*AC(?:-\d+|\d+)?(?=\s|:|\[|$)")
-TASK_RE = re.compile(r"^\s*-\s*\[([ xX])\]\s*(T\d+)\s*\(([^)]*)\)\s*:(.*)$")
-TASK_LIKE_RE = re.compile(r"^\s*-\s*(?:\[[^\]]*\]\s*)?T\d+\b")
+# Any bullet that labels itself AC-.../AC<n> must parse as an AC; "ACK"/"Acceptance" bullets do not.
+AC_LIKE_RE = re.compile(r"^\s*-\s*AC(?:-\S*|\d\w*)?(?=\s|:|\[|$)")
+TASK_RE = re.compile(r"^\s*-\s*\[([ xX])\]\s*(T[1-9]\d*)\s*\(([^)]*)\)\s*:(.*)$")
+# Missing task id but checkbox + AC label (`- [ ] (AC-1): ...`) is task-like, not prose.
+TASK_LIKE_RE = re.compile(r"^\s*-\s*(?:\[[^\]]*\]\s*)?(?:T\d+\b|\(\s*AC-\d+\s*\))")
 _FENCE_OPEN_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 REVIEW_RE = re.compile(r"^\s*-\s*(R\d+)\s*\[([^\]]+)\]\s*:?(\s*.*)$")
 REVIEW_LIKE_RE = re.compile(r"^\s*-\s*R\d+\b")
@@ -36,7 +38,7 @@ HEADER_FIELD_RE = re.compile(r"^(Method|Evidence|Contract|Assumptions)\s*:\s*(.*
 HEADER_FIELD_ANY_RE = re.compile(r"^(Method|Evidence|Contract|Assumptions)\s*:")
 
 ASSUMPTION_ID_RE = re.compile(r"^\s*-\s*(A\d+)\b")
-TASK_ID_RE = re.compile(r"^T\d+$")
+TASK_ID_RE = re.compile(r"^T[1-9]\d*$")
 TS_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 HEAD_RE = re.compile(r"^[0-9a-f]{4,40}$")
@@ -118,31 +120,6 @@ def without_comments(text: str) -> str:
     used by migration section lookup.
     """
     return "\n".join(visible_lines(text))
-
-
-def strip_code_blocks(text: str) -> str:
-    """Remove fenced code blocks (backtick or tilde fences) before structural scans."""
-    kept: list[str] = []
-    fence_char = ""
-    fence_len = 0
-    for line in text.splitlines():
-        if fence_len:
-            closing = re.match(rf"^ {{0,3}}{re.escape(fence_char)}{{{fence_len},}}[ \t]*$", line)
-            if closing:
-                fence_char = ""
-                fence_len = 0
-            continue
-        opening = _FENCE_OPEN_RE.match(line)
-        if opening:
-            marker, info = opening.groups()
-            if marker[0] == "`" and "`" in info:
-                kept.append(line)
-                continue
-            fence_char = marker[0]
-            fence_len = len(marker)
-            continue
-        kept.append(line)
-    return "\n".join(kept)
 
 
 def strip_code_and_comments(text: str) -> str:
