@@ -1,0 +1,24 @@
+schema = 2
+
+[profiles.full]
+signatures = ["spec.md"]
+nodes = ["draft", "plan", "execute", "review", "close"]
+
+[profiles.standard]
+signatures = ["intent.md"]
+nodes = ["draft", "execute", "review", "close"]
+
+[nodes.draft]
+prompt = "../SKILL.md"
+
+[nodes.plan]
+prompt = "prompts/stage-plan.md"
+
+[nodes.execute]
+prompt = "prompts/stage-execute.md"
+
+[nodes.review]
+prompt = "prompts/stage-review.md"
+
+[nodes.close]
+prompt = "prompts/stage-close.md"

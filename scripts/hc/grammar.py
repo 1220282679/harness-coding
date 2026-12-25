@@ -7,12 +7,14 @@ line-level syntax helpers. No I/O, no imports from other hc modules.
 
 from __future__ import annotations
 
+from collections.abc import Collection
 import re
 
 SLUG_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 AC_RE = re.compile(r"^\s*-\s*(AC-\d+)(?:\s*\[([^\]]+)\])?\s*:\s*(.*)$", re.M)
 TASK_RE = re.compile(r"^\s*-\s*\[([ xX])\]\s*(T\d+)\s*\(([^)]*)\)\s*:(.*)$")
-TASK_LIKE_RE = re.compile(r"^\s*-\s*\[[ xX]\]\s*T\d+")
+TASK_LIKE_RE = re.compile(r"^\s*-\s*\[[^\]]*\]\s*T\d+")
+_FENCE_OPEN_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 REVIEW_RE = re.compile(r"^\s*-\s*(R\d+)\s*\[([^\]]+)\]\s*:?(\s*.*)$")
 REVIEW_LIKE_RE = re.compile(r"^\s*-\s*R\d+\b")
 GATE_NA_RE = re.compile(r"GATE-NA\((\w+)\)")
@@ -78,7 +80,7 @@ def section(text: str, name: str) -> str:
     return body.strip()
 
 
-def without_sections(text: str, names: set[str]) -> str:
+def without_sections(text: str, names: Collection[str]) -> str:
     clean = strip_code_and_comments(text)
     out: list[str] = []
     skip: str | None = None
@@ -98,8 +100,28 @@ def without_comments(text: str) -> str:
 
 
 def strip_code_blocks(text: str) -> str:
-    """Remove fenced code blocks before structural scans."""
-    return re.sub(r"```.*?```", "", text, flags=re.S)
+    """Remove fenced code blocks (backtick or tilde fences) before structural scans."""
+    kept: list[str] = []
+    fence_char = ""
+    fence_len = 0
+    for line in text.splitlines():
+        if fence_len:
+            closing = re.match(rf"^ {{0,3}}{re.escape(fence_char)}{{{fence_len},}}[ \t]*$", line)
+            if closing:
+                fence_char = ""
+                fence_len = 0
+            continue
+        opening = _FENCE_OPEN_RE.match(line)
+        if opening:
+            marker, info = opening.groups()
+            if marker[0] == "`" and "`" in info:
+                kept.append(line)
+                continue
+            fence_char = marker[0]
+            fence_len = len(marker)
+            continue
+        kept.append(line)
+    return "\n".join(kept)
 
 
 def strip_code_and_comments(text: str) -> str:

@@ -43,27 +43,33 @@ every current tree, blob and zip is already LF-only; the normalization
 is a no-op today). All allowlisted files are text (md/py/LICENSE); no
 binary enters the bundle.
 
-Safety: only <out>/harness-coding/ is ever cleaned, and --out must
-resolve inside the repo, be a directory (or absent), and sit outside the
-source directories references/ and scripts/ (and not be the repo root),
-so a misdirected --out cannot destroy source or pollute the allowlist.
-A non-directory or symlink at <out>/harness-coding is refused instead of
-being removed. --zip-stem must be a plain file name without path
-separators, so a zip always lands directly in --out.
-The build verifies itself: every copied file is compared against its
-normalized source and the bundle tree is checked for missing/extra files
-(and for any CRLF that survived) before the zip is written. Zip entries
-use forward slashes and a fixed timestamp -- builds of the same content
-are reproducible byte-for-byte.
+Safety: --out must resolve inside the repo, be a directory (or absent),
+and sit outside the source directories references/ and scripts/ (and not
+be the repo root), so a misdirected --out cannot destroy source or
+pollute the allowlist. A non-directory or symlink at <out>/harness-coding
+is refused instead of being removed. --zip-stem must be a plain file name
+without path separators, so a zip always lands directly in --out.
+The build is transactional: the allowlist is written into a hidden
+staging directory under --out and verified (every copied file compared
+against its normalized source, missing/extra files and surviving CRLF
+checked) before the previous bundle is swapped aside. Any failure removes
+staging/temp files and restores the previous bundle and zip, so a failed
+build leaves no partial output behind. The release zip is written to a
+hidden temp file and atomically replaces the final zip only after the
+bundle commits. Zip entries use forward slashes and a fixed timestamp --
+builds of the same content are reproducible byte-for-byte.
 
 Pure standard library; zero third-party dependencies.
 Exit codes: 0 = built and verified, 1 = any failure.
 """
 
 import argparse
+import contextlib
+import os
 import re
 import shutil
 import sys
+import time
 import zipfile
 from pathlib import Path
 
@@ -169,35 +175,6 @@ def normalize_bytes(data: bytes) -> bytes:
     return data.replace(b"\r\n", b"\n")
 
 
-def build_bundle(out_dir: Path, sources: list[tuple[Path, Path]]) -> Path | None:
-    """Copy the allowlist into <out>/harness-coding/ (only this subdir is
-    cleaned), normalizing line endings on the way in.
-
-    Refuses a symlink or non-directory at the bundle path so an unexpected
-    file is never removed or followed.
-    """
-    bundle = out_dir / BUNDLE_NAME
-    if bundle.is_symlink() or (bundle.exists() and not bundle.is_dir()):
-        fail(f"refusing to replace non-directory bundle path: {bundle}")
-        return None
-    try:
-        if bundle.exists():
-            shutil.rmtree(bundle)  # blast radius: the bundle dir only
-        bundle.mkdir(parents=True)
-    except OSError as exc:
-        fail(f"cannot prepare bundle directory {bundle}: {exc}")
-        return None
-    for rel, src in sources:
-        dst = bundle / rel
-        try:
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            dst.write_bytes(normalize_bytes(src.read_bytes()))
-        except OSError as exc:
-            fail(f"cannot write bundle file {rel}: {exc}")
-            return None
-    return bundle
-
-
 def verify_bundle(bundle: Path, sources: list[tuple[Path, Path]]) -> list[str]:
     errs = []
     expected = {rel for rel, _ in sources}
@@ -218,14 +195,137 @@ def verify_bundle(bundle: Path, sources: list[tuple[Path, Path]]) -> list[str]:
     return errs
 
 
-def write_zip(out_dir: Path, bundle: Path, zip_stem: str) -> Path | None:
-    zip_path = out_dir / f"{zip_stem}.zip"
+def _side_path(out_dir: Path, tag: str) -> Path:
+    """Return an unused hidden sibling path inside out_dir (not created)."""
+    base = f".{BUNDLE_NAME}.{tag}-{os.getpid()}"
+    candidate = out_dir / base
+    idx = 1
+    while candidate.exists() or candidate.is_symlink():
+        candidate = out_dir / f"{base}-{idx}"
+        idx += 1
+    return candidate
+
+
+def _discard(path: Path) -> None:
+    """Best-effort removal with brief retries for transient Windows locks."""
+    last_error: OSError | None = None
+    for attempt in range(5):
+        try:
+            if path.is_symlink() or path.is_file():
+                path.unlink()
+            elif path.is_dir():
+                shutil.rmtree(path)
+            return
+        except OSError as exc:
+            last_error = exc
+            if attempt < 4:
+                time.sleep(0.05)
+    print(f"warning: could not remove temporary path {path}: {last_error}", file=sys.stderr)
+
+
+def _drop_out_dir(out_dir: Path) -> None:
+    """Remove out_dir only when it is empty (best effort)."""
+    with contextlib.suppress(OSError):
+        out_dir.rmdir()
+
+
+def stage_bundle(out_dir: Path, sources: list[tuple[Path, Path]]) -> Path | None:
+    """Build and verify the allowlist in a hidden staging dir inside out_dir.
+
+    Refuses a symlink or non-directory at the final bundle path. Nothing is
+    published here: on any copy/verify failure the staging dir is removed and
+    the existing bundle (if any) is untouched.
+    """
+    bundle = out_dir / BUNDLE_NAME
+    if bundle.is_symlink() or (bundle.exists() and not bundle.is_dir()):
+        fail(f"refusing to replace non-directory bundle path: {bundle}")
+        return None
+    was_absent = not out_dir.exists()
     try:
-        with zipfile.ZipFile(zip_path, "w") as zf:
-            for p in sorted(bundle.rglob("*")):
+        out_dir.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        fail(f"cannot prepare output directory {out_dir}: {exc}")
+        return None
+    try:
+        stage = _side_path(out_dir, "tmp")
+        stage.mkdir()
+    except OSError as exc:
+        if was_absent:
+            _drop_out_dir(out_dir)
+        fail(f"cannot prepare staging directory in {out_dir}: {exc}")
+        return None
+    for rel, src in sources:
+        try:
+            dst = stage / rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            dst.write_bytes(normalize_bytes(src.read_bytes()))
+        except OSError as exc:
+            _discard(stage)
+            if was_absent:
+                _drop_out_dir(out_dir)
+            fail(f"cannot write bundle file {rel}: {exc}")
+            return None
+    errs = verify_bundle(stage, sources)
+    if errs:
+        for e in errs:
+            print(f"  - {e}", file=sys.stderr)
+        _discard(stage)
+        if was_absent:
+            _drop_out_dir(out_dir)
+        fail("bundle verification failed")
+        return None
+    return stage
+
+
+def publish_bundle(out_dir: Path, stage: Path) -> tuple[bool, Path | None]:
+    """Swap the verified staging dir into <out>/harness-coding.
+
+    Returns (ok, backup). On success backup holds the previous bundle (if any)
+    and is discarded by the caller once every later step has committed. On
+    failure the previous bundle is restored when possible.
+    """
+    bundle = out_dir / BUNDLE_NAME
+    backup: Path | None = None
+    if bundle.exists() or bundle.is_symlink():
+        if bundle.is_symlink() or not bundle.is_dir():
+            fail(f"refusing to replace non-directory bundle path: {bundle}")
+            return False, None
+        backup = _side_path(out_dir, "old")
+        try:
+            os.replace(bundle, backup)
+        except OSError as exc:
+            fail(f"cannot move existing bundle aside: {exc}")
+            return False, None
+    try:
+        os.replace(stage, bundle)
+    except OSError as exc:
+        fail(f"cannot publish bundle: {exc}")
+        if backup is not None:
+            try:
+                os.replace(backup, bundle)
+            except OSError as restore_exc:
+                fail(f"cannot restore previous bundle from {backup}: {restore_exc}")
+            else:
+                backup = None
+        return False, backup
+    return True, backup
+
+
+def write_zip(out_dir: Path, stage: Path, zip_stem: str) -> Path | None:
+    """Write the release zip to a hidden temp sibling of the final zip.
+
+    Returns the temp path; the caller atomically replaces the final zip after
+    the bundle commits (or discards the temp file on failure).
+    """
+    zip_path = out_dir / f"{zip_stem}.zip"
+    tmp: Path | None = None
+    try:
+        tmp = _side_path(out_dir, "zip")
+        with zipfile.ZipFile(tmp, "w") as zf:
+            for p in sorted(stage.rglob("*")):
                 if not p.is_file():
                     continue
-                arc = p.relative_to(bundle.parent).as_posix()
+                arc = f"{BUNDLE_NAME}/{p.relative_to(stage).as_posix()}"
                 info = zipfile.ZipInfo(arc, date_time=ZIP_EPOCH)
                 info.create_system = 3  # pin Unix (metadata identity)
                 info.external_attr = 0o644 << 16
@@ -236,9 +336,11 @@ def write_zip(out_dir: Path, bundle: Path, zip_stem: str) -> Path | None:
                 info.compress_type = zipfile.ZIP_STORED
                 zf.writestr(info, p.read_bytes())
     except OSError as exc:
+        if tmp is not None:
+            _discard(tmp)
         fail(f"cannot write release zip {zip_path}: {exc}")
         return None
-    return zip_path
+    return tmp
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -268,25 +370,57 @@ def main(argv: list[str] | None = None) -> int:
     if out_dir is None:
         return 1
 
-    bundle = build_bundle(out_dir, sources)
-    if bundle is None:
+    out_absent = not out_dir.exists()
+    stage = stage_bundle(out_dir, sources)
+    if stage is None:
         return 1
-    errs = verify_bundle(bundle, sources)
-    if errs:
-        for e in errs:
-            print(f"  - {e}", file=sys.stderr)
-        fail("bundle verification failed")
-        return 1
+    zip_tmp: Path | None = None
+    zip_path: Path | None = None
+    backup: Path | None = None
+    published = False
+    ok = False
+    try:
+        if not args.no_zip:
+            zip_path = out_dir / f"{zip_stem}.zip"
+            zip_tmp = write_zip(out_dir, stage, zip_stem)
+            if zip_tmp is None:
+                return 1
+        published, backup = publish_bundle(out_dir, stage)
+        if not published:
+            return 1
+        stage = None  # moved to <out>/harness-coding
+        if zip_tmp is not None and zip_path is not None:
+            try:
+                os.replace(zip_tmp, zip_path)
+                zip_tmp = None
+            except OSError as exc:
+                fail(f"cannot publish release zip {zip_path}: {exc}")
+                return 1
+        ok = True
+    finally:
+        if stage is not None:
+            _discard(stage)
+        if zip_tmp is not None:
+            _discard(zip_tmp)
+        if published and not ok:
+            new_bundle = out_dir / BUNDLE_NAME
+            _discard(new_bundle)
+            if backup is not None:
+                try:
+                    os.replace(backup, new_bundle)
+                    backup = None
+                except OSError as restore_exc:
+                    fail(f"cannot restore previous bundle from {backup}: {restore_exc}")
+        if ok and backup is not None:
+            _discard(backup)
+        if not ok and out_absent:
+            _drop_out_dir(out_dir)
 
     total = sum(src.stat().st_size for _, src in sources)
-    print(f"OK dist verified: {len(sources)} files, {total} bytes -> {bundle}")
+    print(f"OK dist verified: {len(sources)} files, {total} bytes -> {out_dir / BUNDLE_NAME}")
     for rel, src in sources:
         print(f"  {rel.as_posix()}  ({src.stat().st_size} B)")
-
-    if not args.no_zip:
-        zip_path = write_zip(out_dir, bundle, zip_stem)
-        if zip_path is None:
-            return 1
+    if zip_path is not None:
         print(f"OK release zip: {zip_path.name}")
 
     print("\ninstall: copy or link the bundle dir into a skills directory --")

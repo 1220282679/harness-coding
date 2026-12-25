@@ -1,0 +1,3 @@
+fail
+err=duplicate verify: clause on T1
+err=duplicate verify[lint] clause on T2

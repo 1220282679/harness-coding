@@ -157,6 +157,7 @@ def _check_2(refs_dir: Path) -> list[str]:
             sigs = cast(dict[str, Any], profile_data).get("signatures")
             if sigs != [expected_signature]:
                 errs.append(f'profiles.{pname}.signatures must be ["{expected_signature}"] (got {sigs!r})')
+    refs_root = refs_dir.resolve()
     for node, nval in nodes_table.items():
         if not isinstance(nval, dict):
             errs.append(f"nodes.{node} must be a table")
@@ -165,7 +166,12 @@ def _check_2(refs_dir: Path) -> list[str]:
         if not isinstance(prompt, str) or not prompt:
             errs.append(f"nodes.{node}.prompt is missing")
             continue
-        if not (refs_dir / prompt).is_file():
+        prompt_path = Path(prompt)
+        target = (refs_root / prompt_path).resolve()
+        if prompt_path.is_absolute() or not target.is_relative_to(refs_root):
+            errs.append(f"nodes.{node}.prompt must be a relative path inside references/: {prompt}")
+            continue
+        if not target.is_file():
             errs.append(f"nodes.{node}.prompt target does not exist: {prompt}")
     actual_predicates = set(flow.PREDICATES.keys())
     if expected_predicates != actual_predicates:

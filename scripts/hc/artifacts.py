@@ -12,6 +12,8 @@ from pathlib import Path
 
 from hc import grammar
 
+TASK_EXCLUDED_SECTIONS = frozenset({"Deferred", "Review", "Intent Additions"})
+
 
 @dataclass(frozen=True)
 class Task:
@@ -136,7 +138,7 @@ def load_chain(slug_dir: Path) -> Chain | None:
             chain.spec_acs[ac_id] = body.strip()
             chain.ac_tags[ac_id] = tag.strip() if tag else None
 
-    body = grammar.without_sections(tasks_text, {"Deferred", "Review", "Intent Additions"})
+    body = grammar.without_sections(tasks_text, TASK_EXCLUDED_SECTIONS)
     seen_tids: set[str] = set()
     for line in body.splitlines():
         task_match = grammar.TASK_RE.match(line)
@@ -249,7 +251,7 @@ def _gate_exemption_errors(task_text: str, decl_text: str, where: str, decl_wher
             errs.append(f"{decl_where}: GATE-NA({gate}) -- unknown gate (use lint/format/type/test)")
         elif not reason:
             errs.append(f"{decl_where}: GATE-NA({gate}) declaration needs a reason and scope")
-    body = grammar.without_sections(task_text, {"Deferred", "Review"})
+    body = grammar.without_sections(task_text, TASK_EXCLUDED_SECTIONS)
     for line in body.splitlines():
         for gate in grammar.parse_gate_na(line):
             if gate not in grammar.EXEMPT_GATES:
@@ -264,7 +266,7 @@ def _gate_exemption_errors(task_text: str, decl_text: str, where: str, decl_wher
 
 def task_errors(chain: Chain, where: str) -> list[str]:
     errs: list[str] = []
-    body = grammar.without_sections(chain.tasks_text, {"Deferred", "Review", "Intent Additions"})
+    body = grammar.without_sections(chain.tasks_text, TASK_EXCLUDED_SECTIONS)
     for line in body.splitlines():
         if grammar.is_task_like(line) and not grammar.TASK_RE.match(line):
             errs.append(
@@ -391,7 +393,15 @@ def _verify_tag_errors(chain: Chain) -> list[str]:
     task_where = f"{w}/{'tasks.md' if chain.profile == 'full' else 'intent.md'}"
     seen_unknown: set[tuple[str, str]] = set()
     for task in chain.tasks:
+        seen_tags: set[str | None] = set()
         for tag, _cmd in task.verify:
+            if tag in seen_tags:
+                if tag is None:
+                    errs.append(f"{task_where}: duplicate verify: clause on {task.tid}")
+                else:
+                    errs.append(f"{task_where}: duplicate verify[{tag}] clause on {task.tid}")
+            else:
+                seen_tags.add(tag)
             if tag is not None and tag not in grammar.RUN_GATES and (task.tid, tag) not in seen_unknown:
                 seen_unknown.add((task.tid, tag))
                 errs.append(f"{task_where}: unknown verify gate '{tag}' on {task.tid}")
@@ -467,7 +477,7 @@ MIGRATION_NOTE = (
 
 def undeclared_gate_uses(task_text: str, decl_text: str) -> tuple[set[str], set[str]]:
     declared = {gate for gate, _reason in grammar.gate_declarations(decl_text)}
-    body = grammar.without_sections(task_text, {"Deferred", "Review"})
+    body = grammar.without_sections(task_text, TASK_EXCLUDED_SECTIONS)
     migratable: set[str] = set()
     unknown: set[str] = set()
     for gate in grammar.GATE_NA_RE.findall(body):
