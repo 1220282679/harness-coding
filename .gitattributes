@@ -2,3 +2,4 @@
 fixtures/migrate/eol-crlf/** -text -eol whitespace=-trailing-space
 *.png binary
 *.ico binary
+fixtures/empty-assumption-text/** -text -eol whitespace=-trailing-space

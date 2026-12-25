@@ -136,6 +136,7 @@ def _full_plan(chain: artifacts.Chain, root: Path) -> list[str]:
             return ["plan.md missing before execute"]
         return ["plan.md missing"]
     errs = artifacts.required_field_errors(chain.plan_text, "Approach", "plan.md")
+    errs.extend(artifacts.duplicate_field_errors(chain.plan_text, ("Approach",), "plan.md"))
     if not tasks_exists:
         errs.append("tasks.md missing")
     elif not chain.tasks:

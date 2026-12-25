@@ -12,8 +12,9 @@ import re
 
 SLUG_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 AC_RE = re.compile(r"^\s*-\s*(AC-\d+)(?:\s*\[([^\]]+)\])?\s*:\s*(.*)$", re.M)
+AC_LIKE_RE = re.compile(r"^\s*-\s*AC")
 TASK_RE = re.compile(r"^\s*-\s*\[([ xX])\]\s*(T\d+)\s*\(([^)]*)\)\s*:(.*)$")
-TASK_LIKE_RE = re.compile(r"^\s*-\s*\[[^\]]*\]\s*T\d+")
+TASK_LIKE_RE = re.compile(r"^\s*-\s*(?:\[[^\]]*\]\s*T\d+|T\d+\s*\()")
 _FENCE_OPEN_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 REVIEW_RE = re.compile(r"^\s*-\s*(R\d+)\s*\[([^\]]+)\]\s*:?(\s*.*)$")
 REVIEW_LIKE_RE = re.compile(r"^\s*-\s*R\d+\b")
@@ -28,7 +29,9 @@ LEVELS: tuple[str, ...] = ("blocker", "major", "minor")
 PROFILE_SIGNATURES: tuple[str, ...] = ("spec.md", "intent.md")
 HEAD_FIELDS: tuple[str, ...] = ("Method", "Evidence", "Contract", "Assumptions")
 
-ASSUMPTION_LINE_RE = re.compile(r"^\s*-\s*A\d+\s*(?:\[(confirmed|unconfirmed)\]\s*(\[risk=safety\])?)?\s*:\s*(.+)$")
+ASSUMPTION_LINE_RE = re.compile(
+    r"^\s*-\s*A\d+\s*(?:\[(confirmed|unconfirmed)\]\s*(\[risk=safety\])?)?\s*:\s*(.*\S)\s*$"
+)
 HEADER_FIELD_RE = re.compile(r"^(Method|Evidence|Contract|Assumptions)\s*:\s*(.*)$")
 HEADER_FIELD_ANY_RE = re.compile(r"^(Method|Evidence|Contract|Assumptions)\s*:")
 
@@ -48,7 +51,7 @@ JOURNAL_REQUIRED_FIELDS: tuple[tuple[str, type], ...] = (
     ("head", str),
 )
 
-_CLAUSE_KEY_RE = re.compile(r"^(?:verify\s*:|verify\[[^\]]*\]\s*:|GATE-NA\(|TDD-NA\(|(?i:Output)\s*:)")
+_CLAUSE_KEY_RE = re.compile(r"^(?:verify\s*:|verify\[[^\]]*\]\s*:|GATE-NA\s*\(|TDD-NA\s*\(|(?i:Output)\s*:)")
 _VERIFY_CLAUSE_RE = re.compile(r"^verify(?:\s*:|\[[^\]]*\]\s*:)")
 _OUTPUT_CLAUSE_RE = re.compile(r"^Output\s*:", re.IGNORECASE)
 _GATE_NA_CLAUSE_RE = re.compile(r"^GATE-NA\((\w+)\)")
@@ -78,6 +81,18 @@ def section(text: str, name: str) -> str:
     nxt = re.search(r"^## ", rest, re.M)
     body = rest[: nxt.start()] if nxt else rest
     return body.strip()
+
+
+def duplicate_sections(text: str, names: Collection[str]) -> list[str]:
+    """Return names whose '## <name>' heading appears more than once."""
+    clean = strip_code_and_comments(text)
+    counts: dict[str, int] = {}
+    for line in clean.splitlines():
+        for name in names:
+            if re.match(rf"^## {re.escape(name)}\s*$", line):
+                counts[name] = counts.get(name, 0) + 1
+                break
+    return [name for name in names if counts.get(name, 0) > 1]
 
 
 def without_sections(text: str, names: Collection[str]) -> str:
@@ -136,6 +151,19 @@ def header_field_entries(text: str) -> list[tuple[str, str]]:
         m = HEADER_FIELD_RE.match(line)
         if m:
             entries.append((m.group(1), m.group(2).strip()))
+    return entries
+
+
+def field_entries(text: str, names: Collection[str]) -> list[tuple[str, str]]:
+    """Return active 'Name:' entries in the head region for the given names."""
+    clean = strip_code_and_comments(text)
+    entries: list[tuple[str, str]] = []
+    for line in head_region(clean).splitlines():
+        for name in names:
+            m = re.match(rf"^{re.escape(name)}:[ \t]*(.*)$", line)
+            if m:
+                entries.append((name, m.group(1).strip()))
+                break
     return entries
 
 
@@ -308,9 +336,40 @@ def parse_tdd_na(tail: str) -> list[str]:
     return reasons
 
 
+def output_clause_values(tail: str) -> list[str]:
+    """Return the value of every Output: clause (empty values included)."""
+    values: list[str] = []
+    for seg in split_clause_segments(tail):
+        s = seg.strip()
+        m = _OUTPUT_CLAUSE_RE.match(s)
+        if m:
+            values.append(s[m.end() :].strip())
+    return values
+
+
 def has_output_clause(tail: str) -> bool:
     """True when an Output: clause (not description prose) is present."""
-    return any(_OUTPUT_CLAUSE_RE.match(seg.strip()) for seg in split_clause_segments(tail))
+    return bool(output_clause_values(tail))
+
+
+def malformed_gate_na_clauses(tail: str) -> list[str]:
+    """Return clause-position GATE-NA segments that fail the gate syntax."""
+    bad: list[str] = []
+    for seg in split_clause_segments(tail):
+        s = seg.strip()
+        if re.match(r"^GATE-NA\s*\(", s) and not _GATE_NA_CLAUSE_RE.match(s):
+            bad.append(s)
+    return bad
+
+
+def malformed_tdd_na_clauses(tail: str) -> list[str]:
+    """Return clause-position TDD-NA segments that fail the reason syntax."""
+    bad: list[str] = []
+    for seg in split_clause_segments(tail):
+        s = seg.strip()
+        if re.match(r"^TDD-NA\s*\(", s) and not _TDD_NA_CLAUSE_RE.match(s):
+            bad.append(s)
+    return bad
 
 
 def parse_verify_clauses(tail: str) -> list[tuple[str | None, str]]:

@@ -1,0 +1,6 @@
+fail
+err=duplicate '## Acceptance Criteria' section
+err=duplicate '## Gate Exemptions' section
+err=duplicate '## Review' section
+err=duplicate '## Deferred' section
+err=duplicate '## Intent Additions' section

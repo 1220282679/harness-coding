@@ -213,9 +213,23 @@ def required_field_errors(text: str, name: str, where: str) -> list[str]:
     return [f"{where}: missing '{name}:' line"]
 
 
+def duplicate_field_errors(text: str, names: tuple[str, ...], where: str) -> list[str]:
+    """Report active head-region 'Name:' fields that appear more than once."""
+    seen: set[str] = set()
+    duplicated: list[str] = []
+    for name, _value in grammar.field_entries(text, names):
+        if name in seen and name not in duplicated:
+            duplicated.append(name)
+        seen.add(name)
+    return [f"{where}: duplicate header field '{name}:'" for name in duplicated]
+
+
 def _review_errors(review_text: str, where: str) -> list[str]:
     errs: list[str] = []
+    for section_name in grammar.duplicate_sections(review_text, ("Review",)):
+        errs.append(f"{where}: duplicate '## {section_name}' section")
     body = grammar.section(review_text, "Review")
+    seen_rids: set[str] = set()
     for line in body.splitlines():
         m = grammar.REVIEW_RE.match(line)
         if not m:
@@ -225,11 +239,22 @@ def _review_errors(review_text: str, where: str) -> list[str]:
                 )
             continue
         rid, tag, _tail = m.groups()
+        if rid in seen_rids:
+            errs.append(f"{where}: duplicate review id {rid}")
+        seen_rids.add(rid)
         parts = [p.strip().lower() for p in tag.split("|")]
+        if len(parts) > 2:
+            errs.append(
+                f"{where}: {rid} review tag has extra parts (expected [open|<level>] or [resolved]): {tag.strip()!r}"
+            )
+            continue
         status = parts[0]
         level = parts[1] if len(parts) > 1 else None
         if status not in ("open", "resolved"):
             errs.append(f"{where}: {rid} unknown status '{status}' (use [open|<level>] or [resolved])")
+            continue
+        if status == "resolved" and level is not None:
+            errs.append(f"{where}: {rid} resolved finding takes no level (use [resolved])")
             continue
         if status == "open" and level not in grammar.LEVELS:
             errs.append(f"{where}: {rid} open finding needs a level (blocker/major/minor)")
@@ -253,6 +278,8 @@ def _gate_exemption_errors(task_text: str, decl_text: str, where: str, decl_wher
             errs.append(f"{decl_where}: GATE-NA({gate}) declaration needs a reason and scope")
     body = grammar.without_sections(task_text, TASK_EXCLUDED_SECTIONS)
     for line in body.splitlines():
+        for bad in grammar.malformed_gate_na_clauses(line):
+            errs.append(f"{where}: malformed GATE-NA clause (expected GATE-NA(<gate>)): {bad}")
         for gate in grammar.parse_gate_na(line):
             if gate not in grammar.EXEMPT_GATES:
                 errs.append(f"{where}: GATE-NA({gate}) -- unknown gate (use lint/format/type/test)")
@@ -285,8 +312,12 @@ def task_errors(chain: Chain, where: str) -> list[str]:
             if chain.spec_acs and ac not in chain.spec_acs:
                 errs.append(f"{where}: {task.tid} references unknown {ac}")
             covered.add(ac)
-        if task.checked and not grammar.has_output_clause(task.tail):
-            errs.append(f"{where}: {task.tid} is checked but has no 'Output:' (evidence must accompany the check)")
+        if task.checked:
+            outputs = grammar.output_clause_values(task.tail)
+            if not outputs:
+                errs.append(f"{where}: {task.tid} is checked but has no 'Output:' (evidence must accompany the check)")
+            elif not any(output.strip() for output in outputs):
+                errs.append(f"{where}: {task.tid} is checked but its 'Output:' evidence is empty")
     if chain.spec_acs and chain.tasks:
         for ac in sorted(set(chain.spec_acs) - covered):
             errs.append(f"{where}: {ac} is not covered by any task (AC<->T closure broken)")
@@ -296,28 +327,42 @@ def task_errors(chain: Chain, where: str) -> list[str]:
 def gate_exemption_errors(chain: Chain) -> list[str]:
     w = chain.slug_dir.as_posix()
     if chain.profile == "full":
-        return _gate_exemption_errors(
+        owning_text, owning_where = chain.spec_text, f"{w}/spec.md"
+        errs = _gate_exemption_errors(
             chain.tasks_text,
             grammar.section(chain.spec_text, "Gate Exemptions"),
             f"{w}/tasks.md",
-            f"{w}/spec.md",
+            owning_where,
         )
-    where = f"{w}/intent.md"
-    return _gate_exemption_errors(
-        chain.intent_text,
-        grammar.section(chain.intent_text, "Gate Exemptions"),
-        where,
-        where,
-    )
+    else:
+        where = f"{w}/intent.md"
+        owning_text, owning_where = chain.intent_text, where
+        errs = _gate_exemption_errors(
+            chain.intent_text,
+            grammar.section(chain.intent_text, "Gate Exemptions"),
+            where,
+            where,
+        )
+    for section_name in grammar.duplicate_sections(owning_text, ("Gate Exemptions",)):
+        errs.append(f"{owning_where}: duplicate '## {section_name}' section")
+    return errs
 
 
 def _acceptance_section_errors(chain: Chain) -> list[str]:
     if chain.profile != "full":
         return []
     w = chain.slug_dir.as_posix()
-    if not grammar.has_section(chain.spec_text, "Acceptance Criteria"):
-        return [f"{w}/spec.md: missing '## Acceptance Criteria' section"]
     errs: list[str] = []
+    for section_name in grammar.duplicate_sections(chain.spec_text, ("Acceptance Criteria",)):
+        errs.append(f"{w}/spec.md: duplicate '## {section_name}' section")
+    if not grammar.has_section(chain.spec_text, "Acceptance Criteria"):
+        return [*errs, f"{w}/spec.md: missing '## Acceptance Criteria' section"]
+    ac_section = grammar.section(chain.spec_text, "Acceptance Criteria")
+    for line in ac_section.splitlines():
+        if grammar.AC_LIKE_RE.match(line) and not grammar.AC_RE.match(line):
+            errs.append(
+                f"{w}/spec.md: malformed acceptance criterion line (expected '- AC-<n>: <description>'): {line.strip()}"
+            )
     if not chain.spec_acs:
         errs.append(f"{w}/spec.md: no acceptance criteria (AC-n) found")
     for ac_id, body in chain.spec_acs.items():
@@ -345,6 +390,7 @@ def _header_field_errors(chain: Chain) -> list[str]:
             errs.append(f"{owning_where}: header field '{field_name}:' after first '##' (move above the first heading)")
         for field_name in duplicated_fields:
             errs.append(f"{owning_where}: duplicate header field '{field_name}:'")
+        errs.extend(duplicate_field_errors(chain.spec_text, ("Requirement",), owning_where))
         for field_name, value in entries:
             if field_name == "Method":
                 _valid, invalid_methods = grammar.parse_methods(value)
@@ -358,6 +404,7 @@ def _header_field_errors(chain: Chain) -> list[str]:
             errs.append(f"{owning_where}: header field '{field_name}:' after first '##' (move above the first heading)")
         for field_name in duplicated_fields:
             errs.append(f"{owning_where}: duplicate header field '{field_name}:'")
+        errs.extend(duplicate_field_errors(chain.intent_text, ("Intent", "Verify"), owning_where))
         for field_name in ("Method", "Evidence", "Contract"):
             if field_name in seen_fields:
                 errs.append(f"{owning_where}: {field_name}: not supported in intent.md (requires spec.md)")
@@ -405,6 +452,17 @@ def _verify_tag_errors(chain: Chain) -> list[str]:
             if tag is not None and tag not in grammar.RUN_GATES and (task.tid, tag) not in seen_unknown:
                 seen_unknown.add((task.tid, tag))
                 errs.append(f"{task_where}: unknown verify gate '{tag}' on {task.tid}")
+        outputs = grammar.output_clause_values(task.tail)
+        if len(outputs) > 1:
+            errs.append(f"{task_where}: duplicate Output: clause on {task.tid}")
+        for bad in grammar.malformed_tdd_na_clauses(task.tail):
+            errs.append(f"{task_where}: malformed TDD-NA clause (expected TDD-NA(<reason>)): {bad}")
+        reasons = grammar.parse_tdd_na(task.tail)
+        if len(reasons) > 1:
+            errs.append(f"{task_where}: duplicate TDD-NA clause on {task.tid}")
+        for reason in reasons:
+            if not reason.strip():
+                errs.append(f"{task_where}: tdd {task.tid} exemption requires a reason")
     return errs
 
 
@@ -448,6 +506,7 @@ def baseline_errors(chain: Chain) -> list[str]:
                 errs.append(f"{w}: full profile requires {required}")
         if "plan.md" in names:
             errs.extend(required_field_errors(chain.plan_text, "Approach", f"{w}/plan.md"))
+            errs.extend(duplicate_field_errors(chain.plan_text, ("Approach",), f"{w}/plan.md"))
         if "tasks.md" in names:
             where = f"{w}/tasks.md"
             errs.extend(task_errors(chain, where))
@@ -464,6 +523,10 @@ def baseline_errors(chain: Chain) -> list[str]:
             errs.append(f"{where}: no task lines found")
         errs.extend(_review_errors(chain.intent_text, where))
         errs.extend(gate_exemption_errors(chain))
+    aux_text = chain.tasks_text if chain.profile == "full" else chain.intent_text
+    aux_where = f"{w}/{'tasks.md' if chain.profile == 'full' else 'intent.md'}"
+    for section_name in grammar.duplicate_sections(aux_text, ("Deferred", "Intent Additions")):
+        errs.append(f"{aux_where}: duplicate '## {section_name}' section")
     errs.extend(_header_errors(chain))
     return errs
 

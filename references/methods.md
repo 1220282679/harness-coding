@@ -48,7 +48,7 @@ Contract: docs/contracts/openapi.yaml
 
 - Enable with `Method:` containing `tdd`; this implies `Evidence: journal`.
 - For every checked task without an exemption, journal records with `gate=test` must include a failing record (exit not 0) before the first passing record (exit 0). If the task has no passing record at all, the module reports `tdd T<n> has no green test record`; if the first passing record has no earlier failure, it reports `tdd T<n> has no failing test record before green`.
-- `TDD-NA(<reason>)` on a task line exempts a non-code task from the red-then-green check only; the task still needs its `gate=test` evidence. An empty or whitespace-only reason is an error (`tdd T<n> exemption requires a reason`).
+- `TDD-NA(<reason>)` on a task line exempts a non-code task from the red-then-green check only; the task still needs its `gate=test` evidence. An empty or whitespace-only reason is an error (`tdd T<n> exemption requires a reason`), and malformed `TDD-NA(` clauses or duplicate `TDD-NA` clauses on one task are always-on structural validation errors even before the task is checked.
 
 ## Validation outcome
 

@@ -101,10 +101,12 @@ def _parse_line(obj: object, line_no: int, expected_slug: str | None) -> tuple[R
 def read_records(path: Path, expected_slug: str | None = None) -> tuple[list[Record], list[str]]:
     records: list[Record] = []
     errors: list[str] = []
+    if not path.exists():
+        return records, errors
     try:
         text = path.read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return records, errors
+    except OSError as exc:
+        return records, [f"{path.name} cannot be read: {exc}"]
     for line_no, raw in enumerate(text.splitlines(), start=1):
         if not raw.strip():
             continue

@@ -79,15 +79,8 @@ def _tdd(chain: artifacts.Chain, root: Path) -> list[str]:
     records, _errors = journal.read_records(chain.evidence_path, expected_slug=chain.slug)
     checked_tasks = sorted((t for t in chain.tasks if t.checked), key=lambda t: int(t.tid[1:]))
     for task in checked_tasks:
-        exempt = False
-        if task.tdd_na_reasons:
-            for reason in task.tdd_na_reasons:
-                if not reason.strip():
-                    errs.append(f"tdd {task.tid} exemption requires a reason")
-                else:
-                    exempt = True
-            if exempt:
-                continue
+        if any(reason.strip() for reason in task.tdd_na_reasons):
+            continue
         task_records = [r for r in records if r.slug == chain.slug and r.task == task.tid and r.gate == "test"]
         if not task_records:
             errs.append(f"tdd {task.tid} missing test gate record")

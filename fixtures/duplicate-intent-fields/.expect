@@ -1,0 +1,3 @@
+fail
+err=duplicate header field 'Intent:'
+err=duplicate header field 'Verify:'

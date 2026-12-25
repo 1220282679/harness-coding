@@ -1,0 +1,3 @@
+fail
+err=T1 is checked but its 'Output:' evidence is empty
+err=duplicate Output: clause on T2
