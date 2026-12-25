@@ -1,0 +1,3 @@
+flow
+exit=1
+err=flow.toml profiles.full.signatures must be ["spec.md"]

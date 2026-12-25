@@ -18,7 +18,7 @@ There is no channel-selection question. The files that exist determine the shape
 | `specs/<slug>/intent.md` | `standard` | draft, execute, review, close |
 | neither | no artifacts | nothing to project; answer without files |
 
-Signatures are matched in `flow.toml` declaration order, so `spec.md` wins when both files happen to exist. In full shape the review and deferred sections belong to `tasks.md`; in standard shape the task lines, `## Review`, and `## Deferred` all live in `intent.md`.
+Signatures are matched in canonical order (`spec.md` before `intent.md`), so `spec.md` wins when both files happen to exist; `flow.toml` must map `full` to `["spec.md"]` and `standard` to `["intent.md"]`, and validation and projection share this precedence regardless of block order. In full shape the review and deferred sections belong to `tasks.md`; in standard shape the task lines, `## Review`, and `## Deferred` all live in `intent.md`.
 
 Default to no artifacts for questions, tiny obvious edits, and reviews whose verdict is the deliverable. Add artifacts when a design needs review or durable trace matters; adding `spec.md` later is how a standard chain grows into a full one.
 
@@ -37,8 +37,8 @@ suggest: none
 
 - `prompt:` is the prompt bound to the current node in `flow.toml`, relative to the repository root (or `none`).
 - `node:` is the current or first blocked node.
-- A malformed `flow.toml` (schema not 2, empty or non-string `signatures`/`nodes`, or a profile node without a predicate) fails with a clean configuration error and exit code 1 instead of a traceback.
-- Draft checks always-on header/field validity (non-empty `Requirement:`/`Intent:`/`Verify:`, unknown `Method`, duplicate or misplaced header fields, malformed assumptions, duplicate assumption ids), the `## Acceptance Criteria` section (each AC needs a non-empty description), and non-empty task descriptions; the plan node requires `plan.md` with a non-empty `Approach:` and `tasks.md` with task lines; execute checks malformed or duplicate task lines, missing descriptions, missing `Output:`, AC closure, and `GATE-NA` pairings before advancing.
+- A malformed `flow.toml` (schema not 2, empty or non-string `signatures`/`nodes`, a profile node without a predicate, a missing required `full`/`standard` profile, or signatures other than `full: ["spec.md"]` / `standard: ["intent.md"]`) fails with a clean configuration error and exit code 1 instead of a traceback.
+- Draft checks always-on header/field validity (non-empty `Requirement:`/`Intent:`/`Verify:` above the first `##` heading, unknown `Method`, duplicate or misplaced header fields, malformed assumptions, duplicate assumption ids), the `## Acceptance Criteria` section (each AC needs a non-empty description), and non-empty task descriptions; the plan node requires `plan.md` with a non-empty `Approach:` above the first `##` heading and `tasks.md` with task lines; execute checks malformed or duplicate task lines, missing descriptions, missing `Output:`, AC closure, and `GATE-NA` pairings before advancing. A required field that appears only inside a `##` section is reported as misplaced rather than accepted.
 - When a node is blocked, `blockers:` is a header line followed by `- <reason>` lines; `next` is `none` and the exit code is 1.
 - A `close` failure lists every validation error and appends `validation failed: <n> error(s)`.
 - `suggest:` is a read-only list joined by `; ` and is always the last line. It never changes the exit code; ignore it when it does not help. Current hints cover a missing `plan.md`, missing `tasks.md`, task file without task lines, missing or empty `Approach:`, and an unconfirmed safety assumption; a missing or empty `Approach:` also blocks the plan node and close.

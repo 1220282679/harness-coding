@@ -88,6 +88,15 @@ def load_flow(refs_dir: Path = REF_DIR) -> FlowConfig:
             signatures=tuple(cast(list[str], sigs_raw)),
             nodes=tuple(cast(list[str], nodes_list_raw)),
         )
+    for required in ("full", "standard"):
+        if required not in profiles:
+            raise FlowConfigError(f"flow.toml missing required profile: {required}")
+    for name, expected_signature in (("full", "spec.md"), ("standard", "intent.md")):
+        sigs = profiles[name].signatures
+        if sigs != (expected_signature,):
+            raise FlowConfigError(
+                f'flow.toml profiles.{name}.signatures must be ["{expected_signature}"] (got {list(sigs)!r})'
+            )
     prompts: dict[str, str] = {}
     for name, value in cast(dict[str, Any], nodes_raw).items():
         if not isinstance(value, dict):
@@ -101,9 +110,12 @@ def load_flow(refs_dir: Path = REF_DIR) -> FlowConfig:
 
 
 def infer_profile(config: FlowConfig, slug_dir: Path) -> str | None:
-    for name, profile in config.profiles.items():
-        for signature in profile.signatures:
-            if (slug_dir / signature).is_file():
+    """Match signatures in canonical order (spec.md first), never flow.toml order."""
+    for signature in grammar.PROFILE_SIGNATURES:
+        if not (slug_dir / signature).is_file():
+            continue
+        for name, profile in config.profiles.items():
+            if signature in profile.signatures:
                 return name
     return None
 

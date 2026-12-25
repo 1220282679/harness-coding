@@ -1,0 +1,3 @@
+flow
+exit=1
+err=flow.toml missing required profile: standard

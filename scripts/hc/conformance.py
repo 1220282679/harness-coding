@@ -151,6 +151,12 @@ def _check_2(refs_dir: Path) -> list[str]:
             expected_predicates.add((pname, node))
             if node not in nodes_table:
                 errs.append(f"profiles.{pname}.nodes references missing [nodes.{node}]")
+    for pname, expected_signature in (("full", "spec.md"), ("standard", "intent.md")):
+        profile_data = profiles.get(pname)
+        if isinstance(profile_data, dict):
+            sigs = cast(dict[str, Any], profile_data).get("signatures")
+            if sigs != [expected_signature]:
+                errs.append(f'profiles.{pname}.signatures must be ["{expected_signature}"] (got {sigs!r})')
     for node, nval in nodes_table.items():
         if not isinstance(nval, dict):
             errs.append(f"nodes.{node} must be a table")

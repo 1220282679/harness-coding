@@ -80,6 +80,11 @@ Breaking rebuild of `main` from the v2.5.0 baseline into a stdlib, kernel-driven
 - **Docs/config cleanup**: `requirements-dev.txt` no longer cites the removed `script-gates` chain, README install directs users to the `build-dist.py` bundle instead of copying the whole `scripts/`, and `.gitignore` names the actual bundle surface.
 - **`build-dist.py` boundaries**: `--zip-stem` rejects path separators and `.`/`..`; an existing file or symlink at `<out>/harness-coding` is refused and preserved instead of reaching `rmtree`; bundle preparation, copy, and zip write failures report cleanly instead of raising. Artifact fixture cases: 69; migrate fixture cases: 6.
 
+### Fixed after the sixth scan (items 1-6)
+
+- **Required fields are head-scoped**: `Requirement:`, `Approach:`, `Intent:`, and `Verify:` count only above the first `##` heading; a field placed only inside a section is reported as `must be above the first '##' heading` instead of satisfying validation, flow projection, or the report. Coverage: `field-outside-head`, `intent-fields-outside-head`, `flow-approach-outside-head`.
+- **Profile precedence and signature mapping unified**: `flow.load_flow` now requires the `full` and `standard` profiles and their canonical signatures (`full` -> `spec.md`, `standard` -> `intent.md`), `infer_profile` matches `spec.md` before `intent.md` regardless of `flow.toml` block order, and conformance checks the mapping. Coverage: `flow-config-missing-profile`, `flow-config-signature-swap`, `flow-spec-priority`, `conformance-swapped-signature`.
+
 ## v2.5.0 — 2026-11-25
 
 Rule-level pass driven by a measured cache defect, not by review taste. 235 real Codex sessions that loaded this skill were replayed turn-by-turn (cc-switch `proxy_request_logs` × `~/.codex/sessions` rollout `token_count`), and one 371-turn chain showed 41.7M input at 90.95% cache hit with **58% of all uncached tokens concentrated in 25 turns**. Every one of those turns followed an approval or an abort: approvals write back to world state, which sits at the front of the prompt, so the whole prefix behind it stops hitting — the round after an approval drops from ~116k cached to 3.7k, and the 256-token gap between the two observed floor values (3,712 / 3,968) matches one approval-prefix entry. No spec chain was opened: the change target is this skill's own rules, not a host project.

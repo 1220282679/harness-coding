@@ -331,7 +331,8 @@ def is_review_like(line: str) -> bool:
 
 
 def field(text: str, name: str) -> str:
-    clean = strip_code_and_comments(text)
+    """Read an active 'Name:' value from the head region (above first '##')."""
+    clean = head_region(strip_code_and_comments(text))
     m = re.search(rf"^{re.escape(name)}:[ \t]*(.*)$", clean, re.M)
     return m.group(1).strip() if m else ""
 

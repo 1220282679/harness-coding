@@ -183,12 +183,16 @@ def has_approach(chain: Chain) -> bool:
 
 
 def required_field_errors(text: str, name: str, where: str) -> list[str]:
-    """Require an active 'Name:' line with a non-empty value."""
-    if grammar.field(text, name):
-        return []
+    """Require an active 'Name:' line with a non-empty value in the head region."""
     clean = grammar.strip_code_and_comments(text)
-    if re.search(rf"^{re.escape(name)}:", clean, re.M):
+    head = grammar.head_region(clean)
+    m = re.search(rf"^{re.escape(name)}:[ \t]*(.*)$", head, re.M)
+    if m and m.group(1).strip():
+        return []
+    if m:
         return [f"{where}: empty '{name}:' value"]
+    if re.search(rf"^{re.escape(name)}:", clean, re.M):
+        return [f"{where}: '{name}:' must be above the first '##' heading"]
     return [f"{where}: missing '{name}:' line"]
 
 

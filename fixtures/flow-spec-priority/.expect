@@ -1,0 +1,7 @@
+flow
+profile=full
+node=execute
+next=T1
+exit=0
+suggest=none
+prompt=references/prompts/stage-execute.md
