@@ -1,0 +1,4 @@
+cli
+args=empty-dir
+exit=1
+err=no task artifacts

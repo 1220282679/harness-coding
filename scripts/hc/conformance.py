@@ -236,8 +236,7 @@ def _check_3(refs_dir: Path) -> list[str]:
 def _check_4(refs_dir: Path, skill_md: Path) -> list[str]:
     section_char = "\u00a7"
     files: list[Path] = []
-    skill_text = _read(skill_md)
-    if skill_text is not None:
+    if skill_md.exists():
         files.append(skill_md)
     files.extend(sorted(refs_dir.rglob("*.md")))
     scripts_dir = refs_dir.parent / "scripts"
@@ -247,6 +246,7 @@ def _check_4(refs_dir: Path, skill_md: Path) -> list[str]:
     for path in files:
         text = _read(path)
         if text is None:
+            errs.append(f"{path}: cannot read entry for section-sign check")
             continue
         count = text.count(section_char)
         if count:

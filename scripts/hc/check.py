@@ -48,9 +48,14 @@ def _parse_expect(case: Path, allowed_keys: set[str]) -> tuple[dict[str, str], l
     """Parse a kind-headed .expect file strictly.
 
     Returns (kv, out_substrings, err_substrings, errors). Unknown keys,
-    unrecognized lines, and duplicate single-valued keys are errors.
+    unrecognized lines, and duplicate single-valued keys are errors. The
+    repeatable out=/err= keys are recognized regardless of spaces around
+    '=' so an assertion can never land in the ignored single-valued map.
     """
-    lines = _expect_lines(case / ".expect")
+    try:
+        lines = _expect_lines(case / ".expect")
+    except OSError as exc:
+        return {}, [], [], [f"cannot read .expect: {exc}"]
     expected: dict[str, str] = {}
     outs: list[str] = []
     errs: list[str] = []
@@ -59,30 +64,29 @@ def _parse_expect(case: Path, allowed_keys: set[str]) -> tuple[dict[str, str], l
         return expected, outs, errs, ["empty .expect file"]
     allowed = ", ".join(sorted(allowed_keys)) or "none"
     for line in lines[1:]:
-        if line.startswith("out="):
-            if "out" not in allowed_keys:
-                errors.append(f"unknown .expect key 'out' (allowed: {allowed})")
-            else:
-                outs.append(line[len("out=") :])
-            continue
-        if line.startswith("err="):
-            if "err" not in allowed_keys:
-                errors.append(f"unknown .expect key 'err' (allowed: {allowed})")
-            else:
-                errs.append(line[len("err=") :])
-            continue
         if "=" not in line:
             errors.append(f"unrecognized .expect line: {line!r}")
             continue
-        key, val = line.split("=", 1)
-        key = key.strip()
-        val = val.strip()
+        raw_key, raw_value = line.split("=", 1)
+        key = raw_key.strip()
+        value = raw_value.strip()
+        if not key:
+            errors.append(f"unrecognized .expect line: {line!r}")
+            continue
+        if key in ("out", "err"):
+            if key not in allowed_keys:
+                errors.append(f"unknown .expect key '{key}' (allowed: {allowed})")
+            elif key == "out":
+                outs.append(value)
+            else:
+                errs.append(value)
+            continue
         if key not in allowed_keys:
             errors.append(f"unknown .expect key '{key}' (allowed: {allowed})")
         elif key in expected:
             errors.append(f"duplicate .expect key '{key}'")
         else:
-            expected[key] = val
+            expected[key] = value
     return expected, outs, errs, errors
 
 
@@ -355,11 +359,20 @@ def run_fixtures(fixdir: str) -> int:
     skipped = 0
     for case in cases:
         expect_file = case / ".expect"
-        if not expect_file.exists():
-            print(f"[SKIP] {case.name}: no .expect (not an artifact fixture)")
-            skipped += 1
+        if not expect_file.is_file():
+            if expect_file.exists() or (case / "specs").is_dir():
+                print(f"[FAIL] fixture {case.name}: missing or unreadable .expect file")
+                failures.append(case.name)
+            else:
+                print(f"[SKIP] {case.name}: no .expect (not an artifact fixture)")
+                skipped += 1
             continue
-        lines = _expect_lines(expect_file)
+        try:
+            lines = _expect_lines(expect_file)
+        except OSError as exc:
+            print(f"[FAIL] fixture {case.name}: cannot read .expect: {exc}")
+            failures.append(case.name)
+            continue
         kind = lines[0] if lines else ""
         if kind == "migrate":
             print(f"[SKIP] {case.name}: migrate fixture (run via --migrate-fixtures)")
@@ -397,10 +410,14 @@ def run_fixtures(fixdir: str) -> int:
             failures.append(case.name)
             continue
         specs = case / "specs"
+        slug_dirs = sorted(p for p in specs.iterdir() if p.is_dir()) if specs.is_dir() else []
+        if not slug_dirs:
+            print(f"[FAIL] fixture {case.name}: missing specs/<slug> directory")
+            failures.append(case.name)
+            continue
         errs: list[str] = []
-        if specs.is_dir():
-            for task_dir in sorted(p for p in specs.iterdir() if p.is_dir()):
-                errs.extend(validate.validate(task_dir, case))
+        for task_dir in slug_dirs:
+            errs.extend(validate.validate(task_dir, case))
         passed = not errs
         missing = [w for w in want_errs if not any(w in e for e in errs)]
         ok = passed == (kind == "pass") and not missing
@@ -415,6 +432,9 @@ def run_fixtures(fixdir: str) -> int:
             failures.append(case.name)
     if failures:
         print(f"FAIL fixtures: mismatched cases: {', '.join(failures)}")
+        return 1
+    if matched == 0:
+        print(f"FAIL fixtures: no artifact fixture cases matched under {fixdir}")
         return 1
     print(
         f"PASS fixtures: {matched} artifact cases matched expectations "
@@ -436,12 +456,19 @@ def run_migrate_fixtures(fixdir: str) -> int:
     matched = 0
     for case in cases:
         expect_file = case / ".expect"
-        if not expect_file.exists():
-            print(f"[SKIP] {case.name}: no .expect")
+        if not expect_file.is_file():
+            print(f"[FAIL] migrate fixture {case.name}: missing or unreadable .expect file")
+            failures.append(case.name)
             continue
-        lines = _expect_lines(expect_file)
+        try:
+            lines = _expect_lines(expect_file)
+        except OSError as exc:
+            print(f"[FAIL] migrate fixture {case.name}: cannot read .expect: {exc}")
+            failures.append(case.name)
+            continue
         if not lines or lines[0] != "migrate":
-            print(f"[SKIP] {case.name}: not a migrate fixture")
+            print(f"[FAIL] migrate fixture {case.name}: .expect must start with 'migrate'")
+            failures.append(case.name)
             continue
         want_gates: set[str] | None = None
         want_eol: str | None = None
@@ -474,6 +501,11 @@ def run_migrate_fixtures(fixdir: str) -> int:
             parse_errors.append("missing 'pass' line")
         if parse_errors:
             print(f"[FAIL] migrate fixture {case.name}: malformed .expect: {'; '.join(parse_errors)}")
+            failures.append(case.name)
+            continue
+        case_specs = case / "specs"
+        if not case_specs.is_dir() or not any(p.is_dir() for p in case_specs.iterdir()):
+            print(f"[FAIL] migrate fixture {case.name}: missing specs/<slug> directory")
             failures.append(case.name)
             continue
         expected_gates = want_gates if want_gates is not None else set()
@@ -521,6 +553,9 @@ def run_migrate_fixtures(fixdir: str) -> int:
     if failures:
         print(f"FAIL migrate-fixtures: mismatched cases: {', '.join(failures)}")
         return 1
+    if matched == 0:
+        print(f"FAIL migrate-fixtures: no migrate fixture cases matched under {fixdir}")
+        return 1
     print(f"PASS migrate-fixtures: {matched} cases matched (gates declared + post-migration pass + idempotent)")
     return 0
 
@@ -538,7 +573,7 @@ def _run_validate(args: list[str]) -> int:
         else:
             task_dirs = sorted(p for p in d.iterdir() if p.is_dir())
         if not task_dirs:
-            print(f"PASS {d}: no task artifacts (nothing to validate)")
+            all_errs.append(f"{d}: no task artifacts found (expected spec.md/intent.md or slug subdirectories)")
             continue
         for td in task_dirs:
             errs = validate.validate(td, root)

@@ -1,0 +1,2 @@
+fail
+err=GATE-NA(type) is declared but never used in a task clause

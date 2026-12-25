@@ -271,16 +271,20 @@ def _gate_exemption_errors(task_text: str, decl_text: str, where: str, decl_wher
     errs: list[str] = []
     declared: set[str] = set()
     for gate, reason in grammar.gate_declarations(decl_text):
+        if gate in declared:
+            errs.append(f"{decl_where}: duplicate GATE-NA({gate}) declaration")
         declared.add(gate)
         if gate not in grammar.EXEMPT_GATES:
             errs.append(f"{decl_where}: GATE-NA({gate}) -- unknown gate (use lint/format/type/test)")
         elif not reason:
             errs.append(f"{decl_where}: GATE-NA({gate}) declaration needs a reason and scope")
+    used: set[str] = set()
     body = grammar.without_sections(task_text, TASK_EXCLUDED_SECTIONS)
     for line in body.splitlines():
         for bad in grammar.malformed_gate_na_clauses(line):
             errs.append(f"{where}: malformed GATE-NA clause (expected GATE-NA(<gate>)): {bad}")
         for gate in grammar.parse_gate_na(line):
+            used.add(gate)
             if gate not in grammar.EXEMPT_GATES:
                 errs.append(f"{where}: GATE-NA({gate}) -- unknown gate (use lint/format/type/test)")
             elif gate not in declared:
@@ -288,6 +292,10 @@ def _gate_exemption_errors(task_text: str, decl_text: str, where: str, decl_wher
                     f"{where}: uses GATE-NA({gate}) but spec/intent declares no matching "
                     "Gate exemptions entry (never skip a gate silently)"
                 )
+    for gate in sorted(g for g in declared - used if g in grammar.EXEMPT_GATES):
+        errs.append(
+            f"{decl_where}: GATE-NA({gate}) is declared but never used in a task clause (remove the unused exemption)"
+        )
     return errs
 
 
