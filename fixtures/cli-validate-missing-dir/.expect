@@ -1,0 +1,7 @@
+cli
+args=missing-slug
+exit=1
+err=error: task directory not found: missing-slug
+not_out=FAIL
+not_out=task directory not found
+not_err=Traceback

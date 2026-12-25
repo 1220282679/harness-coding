@@ -11,10 +11,10 @@ from collections.abc import Collection
 import re
 
 SLUG_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*\Z")
-AC_RE = re.compile(r"^[ \t]*-[ \t]*(AC-\d+)(?:[ \t]*\[([^\]]+)\])?[ \t]*:[ \t]*(.*)$", re.M)
+AC_RE = re.compile(r"^[ \t]*-[ \t]*(AC-[1-9]\d*)(?:[ \t]*\[([^\]]+)\])?[ \t]*:[ \t]*(.*)$", re.M)
 # Any bullet that labels itself AC-.../AC<n> (optionally with a checkbox) must parse as an AC.
 AC_LIKE_RE = re.compile(r"^[ \t]*-[ \t]*(?:\[[^\]]*\][ \t]*)?AC(?:-\S*|\d\w*)?(?=[ \t]|:|\[|$)")
-AC_REF_RE = re.compile(r"^AC-\d+\Z")
+AC_REF_RE = re.compile(r"^AC-[1-9]\d*\Z")
 TASK_RE = re.compile(r"^\s*-\s*\[([ xX])\]\s*(T[1-9]\d*)\s*\(([^)]*)\)\s*:(.*)$")
 # Missing task id but checkbox + AC label (`- [ ] (AC-1): ...`) is task-like, not prose.
 # Task-like also covers typo ids (T2x, T-2, t2), non-dash bullets, and a bare checkbox line.
@@ -24,7 +24,10 @@ TASK_LIKE_RE = re.compile(
 )
 _FENCE_OPEN_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 REVIEW_RE = re.compile(r"^\s*-\s*(R\d+)\s*\[([^\]]+)\]\s*:?(\s*.*)$")
-REVIEW_LIKE_RE = re.compile(r"^\s*-\s*R\d+\b")
+# Review entries are dash bullets; any other bullet/checkbox/bare-ids/typo/lowercase form is review-like.
+REVIEW_LIKE_RE = re.compile(
+    r"^[ \t]*(?:[-*+][ \t]*(?:\[[^\]]*\][ \t]*)?|\[[^\]]*\][ \t]*)?[Rr]-?\d[\w-]*(?=[ \t]|:|\[|$)"
+)
 GATE_NA_RE = re.compile(r"GATE-NA\((\w+)\)")
 ADR_LINK_RE = re.compile(r"→\s*(docs/adr/[^\s)]+?\.md)")
 
@@ -36,12 +39,12 @@ PROFILE_SIGNATURES: tuple[str, ...] = ("spec.md", "intent.md")
 HEAD_FIELDS: tuple[str, ...] = ("Method", "Evidence", "Contract", "Assumptions")
 
 ASSUMPTION_LINE_RE = re.compile(
-    r"^\s*-\s*A\d+\s*(?:\[(confirmed|unconfirmed)\]\s*(\[risk=safety\])?)?\s*:\s*(.*\S)\s*$"
+    r"^\s*[-*+]\s*A\d+\s*(?:\[(confirmed|unconfirmed)\]\s*(\[risk=safety\])?)?\s*:\s*(.*\S)\s*$"
 )
-HEADER_FIELD_RE = re.compile(r"^(Method|Evidence|Contract|Assumptions)\s*:\s*(.*)$")
-HEADER_FIELD_ANY_RE = re.compile(r"^(Method|Evidence|Contract|Assumptions)\s*:")
+HEADER_FIELD_RE = re.compile(r"^[ \t]*(Method|Evidence|Contract|Assumptions)\s*:\s*(.*)$")
+HEADER_FIELD_ANY_RE = re.compile(r"^[ \t]*(Method|Evidence|Contract|Assumptions)\s*:")
 
-ASSUMPTION_ID_RE = re.compile(r"^\s*-\s*(A\d+)\b")
+ASSUMPTION_ID_RE = re.compile(r"^\s*[-*+]\s*(A\d+)\b")
 TASK_ID_RE = re.compile(r"^T[1-9]\d*\Z")
 TS_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z\Z")
 SHA256_RE = re.compile(r"^[0-9a-f]{64}\Z")
@@ -147,7 +150,7 @@ def field_entries(text: str, names: Collection[str]) -> list[tuple[str, str]]:
     entries: list[tuple[str, str]] = []
     for line in head_region(clean).splitlines():
         for name in names:
-            m = re.match(rf"^{re.escape(name)}:[ \t]*(.*)$", line)
+            m = re.match(rf"^[ \t]*{re.escape(name)}:[ \t]*(.*)$", line)
             if m:
                 entries.append((name, m.group(1).strip()))
                 break
@@ -182,7 +185,9 @@ def assumption_blocks(text: str) -> list[list[str]]:
     """Return bullet lines grouped by each head-region Assumptions: block.
 
     Takes the whole document text, internally limits itself to head_region.
-    A block ends at the first non-empty line that does not start with '-';
+    A block ends at the first non-empty line that is not a bullet line
+    ('-', '*', or '+'; '*' and '+' require whitespace, end of line, or an
+    alphanumeric next char so bold prose does not look like a bullet);
     later Assumptions: headers in the head region start further blocks so
     duplicate headers/ids stay visible to validation.
     """
@@ -191,7 +196,7 @@ def assumption_blocks(text: str) -> list[list[str]]:
     blocks: list[list[str]] = []
     in_block = False
     for line in lines:
-        header = re.match(r"^Assumptions\s*:(.*)$", line)
+        header = re.match(r"^[ \t]*Assumptions\s*:(.*)$", line)
         if header:
             in_block = True
             blocks.append([])
@@ -204,7 +209,7 @@ def assumption_blocks(text: str) -> list[list[str]]:
         stripped = line.strip()
         if not stripped:
             continue
-        if stripped.startswith("-"):
+        if stripped.startswith("-") or re.match(r"^[*+](?:[ \t]|$|[A-Za-z0-9])", stripped):
             blocks[-1].append(stripped)
         else:
             in_block = False
@@ -423,7 +428,7 @@ def is_review_like(line: str) -> bool:
 def field(text: str, name: str) -> str:
     """Read an active 'Name:' value from the head region (above first '##')."""
     clean = head_region(strip_code_and_comments(text))
-    m = re.search(rf"^{re.escape(name)}:[ \t]*(.*)$", clean, re.M)
+    m = re.search(rf"^[ \t]*{re.escape(name)}:[ \t]*(.*)$", clean, re.M)
     return m.group(1).strip() if m else ""
 
 

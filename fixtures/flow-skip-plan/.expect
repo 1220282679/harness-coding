@@ -2,6 +2,6 @@ flow
 node=plan
 next=none
 exit=1
-err=plan.md missing before execute
+err=specs/flow-skip-plan/plan.md: missing before execute
 suggest=write plan.md
 prompt=references/prompts/stage-plan.md

@@ -1,0 +1,7 @@
+report
+unreadable=specs/report-unreadable/intent.md
+exit=1
+err=error: cannot read
+err=intent.md
+not_out=Traceback
+not_out=# Traceable view

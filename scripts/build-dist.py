@@ -183,7 +183,10 @@ def normalize_bytes(data: bytes) -> bytes:
 def verify_bundle(bundle: Path, sources: list[tuple[Path, Path]]) -> list[str]:
     errs = []
     expected = {rel for rel, _ in sources}
-    actual = {p.relative_to(bundle) for p in bundle.rglob("*") if p.is_file()}
+    try:
+        actual = {p.relative_to(bundle) for p in bundle.rglob("*") if p.is_file()}
+    except OSError as exc:
+        return [f"cannot scan bundle {bundle}: {exc}"]
     for rel in sorted(expected - actual):
         errs.append(f"missing from bundle: {rel}")
     for rel in sorted(actual - expected):
@@ -191,8 +194,16 @@ def verify_bundle(bundle: Path, sources: list[tuple[Path, Path]]) -> list[str]:
     for rel, src in sources:
         f = bundle / rel
         if f.is_file():
-            want = normalize_bytes(src.read_bytes())
-            got = f.read_bytes()
+            try:
+                want = normalize_bytes(src.read_bytes())
+            except OSError as exc:
+                errs.append(f"cannot read source file {src.as_posix()}: {exc}")
+                continue
+            try:
+                got = f.read_bytes()
+            except OSError as exc:
+                errs.append(f"cannot read bundle file {rel.as_posix()}: {exc}")
+                continue
             if got != want:
                 errs.append(f"not identical to normalized source: {rel}")
             if b"\r\n" in got:

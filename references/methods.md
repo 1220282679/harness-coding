@@ -8,7 +8,7 @@ description: Method modules for harness-coding v3. The default sdd core uses ful
 
 The methodology core is `sdd`. Modules are opt-in and mechanical: they activate only when the full `spec.md` header declares `Method:` with the module name. The `standard` shape (`intent.md`) does not support `Method:`; use full shape to declare modules. In standard shape the header is reported as unsupported and no method module runs (`cdd`/`tdd`/etc. module errors are not added).
 
-Header syntax (above the first `##` heading in `spec.md`):
+Header syntax (above the first `##` heading in `spec.md`; optional leading spaces or tabs before a field name are ignored):
 
 ```text
 Method: sdd, adr, cdd, bdd, tdd
@@ -20,8 +20,8 @@ Contract: docs/contracts/openapi.yaml
 
 ## sdd core
 
-- Full shape: `specs/<slug>/spec.md`, `plan.md`, and `tasks.md`. `spec.md` needs `Requirement:` and at least one `AC-n` under `## Acceptance Criteria`; `tasks.md` needs at least one valid task line; every AC must be covered by a task.
-- Standard shape: `specs/<slug>/intent.md` with `Intent:`, `Verify:`, task lines, and `## Review` in the same file; task lines carry an `(AC-n)` label but no AC list is declared, so the label is free-form and AC closure is checked only in full shape.
+- Full shape: `specs/<slug>/spec.md`, `plan.md`, and `tasks.md`. `spec.md` needs `Requirement:` and at least one `AC-<n>` under `## Acceptance Criteria` (ids start at `AC-1`, no leading zeros); `tasks.md` needs at least one valid task line; every AC must be covered by a task.
+- Standard shape: `specs/<slug>/intent.md` with `Intent:`, `Verify:`, task lines, and `## Review` in the same file; task lines carry an `(AC-n)` label in the same `AC-<n>` token syntax, but no AC list is declared, so the number is never resolved and AC closure is checked only in full shape.
 - Acceptance criteria are append-only; tasks check off with `Output:` evidence; review and deferred sections follow `references/flow.md`.
 
 ## adr

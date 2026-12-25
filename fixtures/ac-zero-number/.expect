@@ -1,0 +1,6 @@
+fail
+err=malformed acceptance criterion line
+err=- AC-0: zero is not a valid acceptance criterion
+err=has invalid AC reference 'AC-0'
+not_err=is not covered by any task
+not_err=duplicate acceptance criterion

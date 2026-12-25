@@ -1,0 +1,11 @@
+cli
+args=specs/read-lock
+unreadable=specs/read-lock/intent.md
+exit=1
+out=cannot read
+out=intent.md
+out=FAIL
+not_out=missing 'Intent:'
+not_out=no task lines found
+not_out=no spec.md
+not_out=Traceback

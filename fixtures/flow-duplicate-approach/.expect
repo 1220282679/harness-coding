@@ -3,6 +3,6 @@ profile=full
 node=plan
 next=none
 exit=1
-err=duplicate header field 'Approach:'
+err=specs/flow-duplicate-approach/plan.md: duplicate header field 'Approach:'
 suggest=none
 prompt=references/prompts/stage-plan.md

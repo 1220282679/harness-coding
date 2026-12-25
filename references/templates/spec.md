@@ -13,7 +13,7 @@ Requirement: <one sentence>
 Background: <recon results with file:line; replace the placeholder when recon lands>
 
 ## Acceptance Criteria
-<!-- IDs are append-only; supersede by re-pointing, never rewrite. -->
+<!-- IDs start at AC-1 (no leading zeros) and are append-only; supersede by re-pointing, never rewrite. -->
 - AC-1: <executable command or explicit criterion>
 <!-- Optional BDD tag (only checked when Method includes bdd):
 - AC-2 [scenario]: Given <state>, When <action>, Then <observable result>

@@ -4,7 +4,7 @@ Intent: <one paragraph: the change and its observable outcome>
 Verify: <command that checks the intent>
 
 <!-- Task lines: at least one is required; check off with Output: evidence.
-     (AC-n) is a required label; intent.md declares no AC list, so labels are free-form here. -->
+     (AC-n) is a required label in AC-<n> token syntax; intent.md declares no AC list, so the number is not resolved and closure is not checked here. -->
 - [ ] T1 (AC-1): <description>; verify: <command>
 
 Assumptions:

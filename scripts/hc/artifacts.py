@@ -74,13 +74,17 @@ class Chain:
         return self.header_fields.get("Contract", "")
 
 
+class ArtifactReadError(RuntimeError):
+    """A chain artifact exists but cannot be read (lock, permission, I/O error)."""
+
+
 def _read(path: Path) -> str:
     if not path.is_file():
         return ""
     try:
         return path.read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return ""
+    except OSError as exc:
+        raise ArtifactReadError(f"cannot read {path.as_posix()}: {exc}") from exc
 
 
 def _read_preserving_eol(path: Path) -> str:
@@ -221,12 +225,12 @@ def required_field_errors(text: str, name: str, where: str) -> list[str]:
     """Require an active 'Name:' line with a non-empty value in the head region."""
     clean = grammar.strip_code_and_comments(text)
     head = grammar.head_region(clean)
-    m = re.search(rf"^{re.escape(name)}:[ \t]*(.*)$", head, re.M)
+    m = re.search(rf"^[ \t]*{re.escape(name)}:[ \t]*(.*)$", head, re.M)
     if m and m.group(1).strip():
         return []
     if m:
         return [f"{where}: empty '{name}:' value"]
-    if re.search(rf"^{re.escape(name)}:", clean, re.M):
+    if re.search(rf"^[ \t]*{re.escape(name)}:", clean, re.M):
         return [f"{where}: '{name}:' must be above the first '##' heading"]
     return [f"{where}: missing '{name}:' line"]
 
@@ -308,7 +312,14 @@ def _gate_exemption_errors(task_text: str, decl_text: str, where: str, decl_wher
     for line in body.splitlines():
         for bad in grammar.malformed_gate_na_clauses(line):
             errs.append(f"{where}: malformed GATE-NA clause (expected GATE-NA(<gate>)): {bad}")
+        task_match = grammar.TASK_RE.match(line)
+        tid = task_match.group(2) if task_match else None
+        seen_gates: set[str] = set()
         for gate in grammar.parse_gate_na(line):
+            if gate in seen_gates:
+                suffix = f" on {tid}" if tid else ""
+                errs.append(f"{where}: duplicate GATE-NA({gate}) clause{suffix}")
+            seen_gates.add(gate)
             used.add(gate)
             if gate not in grammar.EXEMPT_GATES:
                 errs.append(f"{where}: GATE-NA({gate}) -- unknown gate (use lint/format/type/test)")

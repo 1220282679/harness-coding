@@ -1,0 +1,9 @@
+cli
+args=--next specs/read-lock
+unreadable=specs/read-lock/intent.md
+exit=1
+err=error: cannot read
+err=intent.md
+not_out=task: none
+not_out=no artifacts found
+not_err=Traceback

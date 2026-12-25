@@ -65,7 +65,11 @@ def validate(slug_dir: Path, root: Path) -> list[str]:
     name = slug_dir.resolve().name
     if not grammar.SLUG_RE.match(name):
         errs.append(f"{slug_dir.as_posix()}: slug '{name}' must be lowercase kebab-case")
-    chain = artifacts.load_chain(slug_dir)
+    try:
+        chain = artifacts.load_chain(slug_dir)
+    except artifacts.ArtifactReadError as exc:
+        errs.append(str(exc))
+        return errs
     if chain is None:
         errs.append(f"{slug_dir.as_posix()}: no spec.md (full profile) or intent.md (standard profile) found")
         return errs

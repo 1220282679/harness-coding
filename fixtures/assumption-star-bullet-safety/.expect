@@ -1,0 +1,4 @@
+fail
+err=unconfirmed safety assumption blocks close
+not_err=malformed assumption line
+not_err=duplicate assumption id

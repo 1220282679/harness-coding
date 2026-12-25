@@ -180,7 +180,7 @@ def _run_flow_fixture(case: Path) -> tuple[bool, str]:
         try:
             cfg = flow.load_flow(work / "references") if cfg_path.is_file() else None
             proj = flow.project(slug_dir, work, cfg)
-        except flow.FlowConfigError as exc:
+        except (flow.FlowConfigError, artifacts.ArtifactReadError) as exc:
             actual = {"profile": "none", "node": "none", "next": "none", "suggest": "none", "prompt": "none"}
             err_pool = str(exc)
             got_exit = 1
@@ -287,6 +287,8 @@ def _run_next_fixture(case: Path) -> tuple[bool, str]:
         except flow.FlowConfigError:
             lines = ["task: none", "verify: none", "open_blocking: 0"]
             got_exit = 1
+        except artifacts.ArtifactReadError as exc:
+            return False, f"cannot project unreadable chain: {exc}"
     details: list[str] = []
     if len(lines) != 3:
         details.append(f"expected exactly 3 lines, got {len(lines)}: {lines!r}")
@@ -308,7 +310,7 @@ def _run_next_fixture(case: Path) -> tuple[bool, str]:
 
 def _run_report_fixture(case: Path) -> tuple[bool, str]:
     expected, outs, errs, not_outs, not_errs, parse_errors = _parse_expect(
-        case, {"exit", "out", "err", "not_out", "not_err", "nogit"}
+        case, {"exit", "out", "err", "not_out", "not_err", "nogit", "unreadable"}
     )
     want_exit = _int_value(expected, "exit", parse_errors)
     nogit = expected.get("nogit")
@@ -322,6 +324,13 @@ def _run_report_fixture(case: Path) -> tuple[bool, str]:
         slug_dir = _slug_dir(work)
         if slug_dir is None:
             return False, "report fixture has no specs/<slug> directory"
+        unreadable_path: Path | None = None
+        unreadable_rel = expected.get("unreadable")
+        if unreadable_rel:
+            candidate = (work / unreadable_rel).resolve()
+            if not candidate.is_relative_to(work.resolve()) or not candidate.is_file():
+                return False, f"invalid unreadable= target: {unreadable_rel!r}"
+            unreadable_path = candidate
         out_buf = io.StringIO()
         err_buf = io.StringIO()
         old_ceiling = os.environ.get("GIT_CEILING_DIRECTORIES")
@@ -331,16 +340,19 @@ def _run_report_fixture(case: Path) -> tuple[bool, str]:
             os.environ["PATH"] = ""
         crash: str | None = None
         try:
-            with (
-                contextlib.chdir(work),
-                contextlib.redirect_stdout(out_buf),
-                contextlib.redirect_stderr(err_buf),
-            ):
-                try:
-                    got_exit = report.main([str(slug_dir)])
-                except Exception as exc:  # fixture reports crashes as failures, never aborts the suite
-                    crash = f"{type(exc).__name__}: {exc}"
-                    got_exit = -1
+            with contextlib.ExitStack() as stack:
+                if unreadable_path is not None:
+                    stack.enter_context(_unreadable_file(unreadable_path))
+                with (
+                    contextlib.chdir(work),
+                    contextlib.redirect_stdout(out_buf),
+                    contextlib.redirect_stderr(err_buf),
+                ):
+                    try:
+                        got_exit = report.main([str(slug_dir)])
+                    except Exception as exc:  # fixture reports crashes as failures, never aborts the suite
+                        crash = f"{type(exc).__name__}: {exc}"
+                        got_exit = -1
         finally:
             if old_ceiling is None:
                 os.environ.pop("GIT_CEILING_DIRECTORIES", None)
@@ -385,7 +397,10 @@ def _run_predicate_fixture(case: Path) -> tuple[bool, str]:
         slug_dir = _slug_dir(work)
         if slug_dir is None:
             return False, "predicate fixture has no specs/<slug> directory"
-        chain = artifacts.load_chain(slug_dir)
+        try:
+            chain = artifacts.load_chain(slug_dir)
+        except artifacts.ArtifactReadError as exc:
+            return False, str(exc)
         if chain is None:
             return False, "predicate fixture has no chain artifacts"
         try:
@@ -773,16 +788,21 @@ def run_migrate_fixtures(fixdir: str) -> int:
 
 def _run_validate(args: list[str]) -> int:
     all_errs: list[str] = []
+    path_errors: list[str] = []
     for arg in args:
         d = Path(arg)
         precondition = artifacts.directory_precondition(d)
         if precondition is not None:
-            all_errs.append(precondition)
+            path_errors.append(precondition)
             continue
         if (d / "spec.md").is_file() or (d / "intent.md").is_file():
             task_dirs = [d]
         else:
-            task_dirs = sorted(p for p in d.iterdir() if p.is_dir())
+            task_dirs = sorted(
+                p
+                for p in d.iterdir()
+                if p.is_dir() and ((p / "spec.md").is_file() or (p / "intent.md").is_file())
+            )
         if not task_dirs:
             all_errs.append(f"{d}: no task artifacts found (expected spec.md/intent.md or slug subdirectories)")
             continue
@@ -792,6 +812,10 @@ def _run_validate(args: list[str]) -> int:
             all_errs.extend(errs)
     for e in all_errs:
         print(f"  - {e}")
+    if path_errors:
+        for e in path_errors:
+            print(f"error: {e}", file=sys.stderr)
+        return 1
     if all_errs:
         print("FAIL")
         return 1
@@ -827,7 +851,7 @@ def main(argv: list[str]) -> int:
             return 1
         try:
             proj = flow.project(slug_dir, _infer_root(slug_dir))
-        except flow.FlowConfigError as exc:
+        except (flow.FlowConfigError, artifacts.ArtifactReadError) as exc:
             print(f"error: {exc}", file=sys.stderr)
             return 1
         if proj is None:
@@ -843,11 +867,11 @@ def main(argv: list[str]) -> int:
         if precondition is not None:
             print(f"error: {precondition}", file=sys.stderr)
             return 1
-        if artifacts.load_chain(slug_dir) is None:
-            print("no artifacts found (no spec.md or intent.md to project)", file=sys.stderr)
         try:
+            if artifacts.load_chain(slug_dir) is None:
+                print("no artifacts found (no spec.md or intent.md to project)", file=sys.stderr)
             lines, code = flow.next_projection(slug_dir, _infer_root(slug_dir))
-        except flow.FlowConfigError as exc:
+        except (flow.FlowConfigError, artifacts.ArtifactReadError) as exc:
             print(f"error: {exc}", file=sys.stderr)
             return 1
         for line in lines:

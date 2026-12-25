@@ -1,0 +1,6 @@
+fail
+err=duplicate GATE-NA(lint) clause on T1
+not_err=unknown gate
+not_err=declares no matching
+not_err=never used
+not_err=duplicate GATE-NA(lint) declaration

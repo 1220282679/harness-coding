@@ -1,0 +1,7 @@
+fail
+err=malformed review line
+err=- [ ] R1 [open|minor]
+err=* R2 [resolved]
+err=R3 [resolved]
+err=- R4x [resolved]
+err=- r5 [resolved]

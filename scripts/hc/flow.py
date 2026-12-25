@@ -134,25 +134,28 @@ def infer_profile(config: FlowConfig, slug_dir: Path) -> str | None:
 
 def _full_draft(chain: artifacts.Chain, root: Path) -> list[str]:
     _ = root
-    errs = artifacts.required_field_errors(chain.spec_text, "Requirement", "spec.md")
+    where = f"{chain.slug_dir.as_posix()}/spec.md"
+    errs = artifacts.required_field_errors(chain.spec_text, "Requirement", where)
     errs.extend(artifacts.draft_errors(chain))
     return errs
 
 
 def _full_plan(chain: artifacts.Chain, root: Path) -> list[str]:
     _ = root
+    plan_where = f"{chain.slug_dir.as_posix()}/plan.md"
+    tasks_where = f"{chain.slug_dir.as_posix()}/tasks.md"
     plan_exists = (chain.slug_dir / "plan.md").is_file()
     tasks_exists = (chain.slug_dir / "tasks.md").is_file()
     if not plan_exists:
         if chain.tasks:
-            return ["plan.md missing before execute"]
-        return ["plan.md missing"]
-    errs = artifacts.required_field_errors(chain.plan_text, "Approach", "plan.md")
-    errs.extend(artifacts.duplicate_field_errors(chain.plan_text, ("Approach",), "plan.md"))
+            return [f"{plan_where}: missing before execute"]
+        return [f"{plan_where}: missing"]
+    errs = artifacts.required_field_errors(chain.plan_text, "Approach", plan_where)
+    errs.extend(artifacts.duplicate_field_errors(chain.plan_text, ("Approach",), plan_where))
     if not tasks_exists:
-        errs.append("tasks.md missing")
+        errs.append(f"{tasks_where}: missing")
     elif not chain.tasks:
-        errs.append("tasks.md has no task lines")
+        errs.append(f"{tasks_where}: has no task lines")
     return errs
 
 
@@ -169,8 +172,9 @@ def _full_execute(chain: artifacts.Chain, root: Path) -> list[str]:
 
 def _standard_draft(chain: artifacts.Chain, root: Path) -> list[str]:
     _ = root
-    errs = artifacts.required_field_errors(chain.intent_text, "Intent", "intent.md")
-    errs.extend(artifacts.required_field_errors(chain.intent_text, "Verify", "intent.md"))
+    where = f"{chain.slug_dir.as_posix()}/intent.md"
+    errs = artifacts.required_field_errors(chain.intent_text, "Intent", where)
+    errs.extend(artifacts.required_field_errors(chain.intent_text, "Verify", where))
     errs.extend(artifacts.field_errors(chain))
     return errs
 

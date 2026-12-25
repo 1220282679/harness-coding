@@ -1,0 +1,6 @@
+fail
+err=malformed acceptance criterion line
+err=- AC-01: leading zero is not a canonical AC id
+err=has invalid AC reference 'AC-01'
+not_err=duplicate acceptance criterion
+not_err=is not covered by any task

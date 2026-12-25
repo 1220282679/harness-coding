@@ -3,6 +3,6 @@ profile=full
 node=plan
 next=none
 exit=1
-err=missing 'Approach:' line
+err=specs/flow-approach-missing/plan.md: missing 'Approach:' line
 suggest=write plan approach
 prompt=references/prompts/stage-plan.md

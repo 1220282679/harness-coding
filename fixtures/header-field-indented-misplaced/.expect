@@ -1,0 +1,4 @@
+fail
+err=header field 'Method:' after first '##'
+err=header field 'Assumptions:' after first '##'
+not_err=unknown Method

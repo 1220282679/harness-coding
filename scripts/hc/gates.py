@@ -96,7 +96,11 @@ def run_gate(slug_dir: Path, task_id: str, gate: str, root: Path | None = None) 
     if precondition is not None:
         print(precondition, file=sys.stderr)
         return 2
-    chain = artifacts.load_chain(slug_dir)
+    try:
+        chain = artifacts.load_chain(slug_dir)
+    except artifacts.ArtifactReadError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
     if chain is None:
         print(f"no artifacts found (no spec.md or intent.md): {slug_dir}", file=sys.stderr)
         return 2

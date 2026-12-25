@@ -2,6 +2,6 @@ flow
 node=draft
 next=none
 exit=1
-err=unknown Method: bogus
+err=specs/flow-header-bad/spec.md: unknown Method: bogus
 suggest=none
 prompt=references/prompts/stage-spec.md

@@ -3,6 +3,6 @@ profile=full
 node=plan
 next=none
 exit=1
-err='Approach:' must be above the first '##' heading
+err=specs/flow-approach-outside-head/plan.md: 'Approach:' must be above the first '##' heading
 suggest=write plan approach
 prompt=references/prompts/stage-plan.md

@@ -1,0 +1,3 @@
+fail
+err=has invalid AC reference 'login'
+not_err=references no AC

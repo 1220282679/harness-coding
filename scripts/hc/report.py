@@ -67,7 +67,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: {precondition}", file=sys.stderr)
         return 1
 
-    chain = artifacts.load_chain(d)
+    try:
+        chain = artifacts.load_chain(d)
+    except artifacts.ArtifactReadError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
     if chain is None:
         print(
             f"error: no spec.md (full profile) or intent.md (standard profile) found: {d}",

@@ -2,6 +2,6 @@ flow
 node=plan
 next=none
 exit=1
-err=plan.md missing
+err=specs/flow-suggest/plan.md: missing
 suggest=write plan.md
 prompt=references/prompts/stage-plan.md

@@ -1,0 +1,8 @@
+flow
+profile=standard
+node=draft
+next=none
+exit=1
+err=specs/flow-standard-draft/intent.md: missing 'Intent:' line
+suggest=none
+prompt=references/prompts/stage-spec.md
