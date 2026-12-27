@@ -1,5 +1,7 @@
 # Agent behavior evaluations
 
+> The historical `dist/eval-*/` paths below identify the original local run directories. Workspace cleanup removed those raw transcripts. This page preserves the recorded outcomes and bundle hashes. The commands below generate fresh evidence in a new output directory.
+
 Run each case in a fresh repository and session. Use the same host, model, tool permissions, initial files and task text across the three groups. G0 uses the host alone, G1 loads the bundle from commit `96f34a2`, and G2 loads the current working tree bundle. G1 and G2 explicitly ask the host to read the group's `SKILL.md` outside the test repository. This setup measures behavior after explicit activation.
 
 To prepare both bundles and all 18 matching case repositories locally, run:

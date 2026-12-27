@@ -52,8 +52,8 @@ jobs:
       - name: Static checks on scripts/ (lint + format + type) -- both lanes
         run: |
           pip install --quiet -r requirements-dev.txt
-          ruff check scripts/ --isolated --select E,F,W,UP,B,SIM,RUF --line-length 120
-          ruff format --check scripts/ --line-length 120
+          ruff check scripts/ --isolated --target-version py311 --select E,F,W,UP,B,SIM,RUF --line-length 120
+          ruff format --check scripts/ --isolated --target-version py311 --line-length 120
           mypy --strict scripts/
 
       - name: Gates (fixture suites + specs validation) -- both lanes
@@ -63,7 +63,9 @@ jobs:
           python scripts/artifact-check.py --migrate-fixtures fixtures/migrate/
           python scripts/find-skill.py --fixtures fixtures/skills/
           python scripts/artifact-check.py --conformance references/
-          python scripts/artifact-check.py specs/
+          if [[ -d specs && -n "$(ls -A specs)" ]]; then
+            python scripts/artifact-check.py specs/
+          fi
 
       - name: Verify tag matches SKILL.md version -- v* lane only
         if: startsWith(github.ref, 'refs/tags/v')

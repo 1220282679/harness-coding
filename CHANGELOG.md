@@ -9,6 +9,8 @@ description: Release history for the harness-coding skill. Covers the v2 artifac
 
 ## v3.1.0
 
+发布时的内核规格与验收记录可在 `v3.1.0` 标签下的 `specs/v3-kernel/` 查阅。
+
 ### Added
 
 - Project context and requirement analysis prompts derive tasks from existing host artifacts. Project instructions can be maintained on request.
