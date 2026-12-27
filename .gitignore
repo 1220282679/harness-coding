@@ -5,6 +5,8 @@
 # Python bytecode caches (e.g. scripts/__pycache__)
 __pycache__/
 *.py[cod]
+.mypy_cache/
+.ruff_cache/
 
 # Distribution bundle (slim install copy: SKILL.md + LICENSE + references/ + runtime entrypoints + scripts/hc/)
 dist/

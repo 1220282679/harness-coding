@@ -14,18 +14,18 @@ from hc import artifacts, grammar, journal
 BASE_CANDIDATES = ("origin/main", "origin/master", "main", "master")
 
 
-def git(*args: str) -> subprocess.CompletedProcess[str]:
+def git(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
     try:
-        return subprocess.run(["git", *args], capture_output=True, text=True, check=False)
+        return subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, check=False)
     except OSError as exc:
         # No git on PATH (or not executable): behave like a failed git command so
         # pick_base()/diff degrade to the documented "(no base ref found ...)".
         return subprocess.CompletedProcess[str](["git", *args], 127, "", str(exc))
 
 
-def pick_base() -> str | None:
+def pick_base(root: Path) -> str | None:
     for ref in BASE_CANDIDATES:
-        if git("rev-parse", "--verify", "--quiet", ref).returncode == 0:
+        if git(root, "rev-parse", "--verify", "--quiet", ref).returncode == 0:
             return ref
     return None
 
@@ -89,12 +89,21 @@ def main(argv: list[str] | None = None) -> int:
     print(f"- {req or '(not found)'}")
 
     print("\n## Change List")
-    base = args.base or pick_base()
-    mb = git("merge-base", "HEAD", base) if base else None
-    if mb and mb.returncode == 0:
-        stat = git("diff", "--stat", (mb.stdout or "").strip())
-        body = (stat.stdout or "").strip() or "(no code changes)"
-        print(body)
+    root = artifacts.repository_root(d, fallback=d.resolve())
+    in_repo = git(root, "rev-parse", "--show-toplevel").returncode == 0
+    base = (args.base or pick_base(root)) if in_repo else None
+    if not in_repo:
+        print("(no base ref found, diff skipped because the target Git repository is unavailable)")
+    elif base:
+        mb = git(root, "merge-base", "--", "HEAD", base)
+        if mb.returncode == 0:
+            stat = git(root, "diff", "--stat", mb.stdout.strip(), "--")
+            if stat.returncode == 0:
+                print(stat.stdout.strip() or "(no code changes)")
+            else:
+                print(f"(git diff failed: {stat.stderr.strip() or stat.returncode})")
+        else:
+            print(f"(git merge-base failed for {base}, diff skipped)")
     else:
         print("(no base ref found, diff skipped -- pass --base <ref> to enable)")
 

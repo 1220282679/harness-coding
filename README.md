@@ -6,9 +6,11 @@ A harness-agnostic coding methodology skill: infer the artifact shape from the f
 
 - **No channel selection and no adapter layer.** The presence of `spec.md` or `intent.md` implies the profile; capabilities are resolved at runtime against the tools visible in the session.
 - **Flow projection is data-driven.** `references/flow.toml` declares profiles, node order, and prompt bindings. `--flow` and `--next` read progress from artifacts.
-- **Evidence is optional and mechanical.** A full `spec.md` may declare `Evidence: journal`; `--run-gate` executes a registered task command and appends one JSON line to `evidence.jsonl`.
+- **Evidence is optional and mechanical.** A full `spec.md` may declare `Evidence: journal`; `--run-gate` executes a registered task command and appends one JSON line to `evidence.jsonl`. Add `Quality-Gates: strict` in the same header to require passing evidence for every registered gate on a checked task.
 - **Methods are opt-in modules.** `Method:` in the full spec opts into `adr`, `cdd`, `bdd`, or `tdd` on top of the default `sdd` core.
 - **Structure is checked.** `--conformance` validates `references/`, prompts, templates, and the capability contract.
+- **Existing project knowledge carries forward.** The host can reuse project instructions, PRDs, designs, and contracts when scoping a change. Read-only analysis needs no new files. Project instructions are maintained when the request includes that work.
+- **Task instructions are loaded on demand.** The host prepares a short brief with the task, files, acceptance criteria, constraints, and registered commands before execution or verification. Saved plans explain the chosen shape and method choices.
 
 ## Install
 
@@ -63,6 +65,7 @@ The skill only assumes these three runtime script names; the kernel lives inside
 ```bash
 python scripts/artifact-check.py specs/<slug>        # validate one chain (or a specs/ directory)
 python scripts/artifact-check.py --flow specs/<slug> # node / next / blockers / read-only suggest
+python scripts/artifact-check.py --require-close specs/<slug> # delivery readiness
 python scripts/artifact-check.py --next specs/<slug> # task / verify / open_blocking
 python scripts/artifact-check.py --run-gate specs/<slug> T1 test  # execute registered command + journal
 python scripts/artifact-check.py --migrate specs/ [--dry-run]     # add missing GATE-NA declarations to legacy chains
@@ -72,6 +75,8 @@ python scripts/find-skill.py "<query>"                # probe conditional skill 
 ```
 
 `--flow` and `--next` are read-only projections. The `suggest:` line in `--flow` output is an optional hint and never changes the exit code.
+
+Use `--require-close` when CI or an automation must require completed delivery. It prints the flow projection and succeeds only when the chain reaches `close` with no blockers. Plain validation also accepts valid artifacts with pending tasks.
 
 ## Artifacts and concepts
 

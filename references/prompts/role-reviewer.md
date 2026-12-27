@@ -1,6 +1,6 @@
 ---
 name: harness-coding-role-reviewer
-version: 3.0.0
+version: 3.1.0
 description: Reviewer role contract for graded, evidence-based review in harness-coding v3.
 ---
 

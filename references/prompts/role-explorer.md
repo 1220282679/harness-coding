@@ -1,6 +1,6 @@
 ---
 name: harness-coding-role-explorer
-version: 3.0.0
+version: 3.1.0
 description: Explorer role contract for read-only recon in harness-coding v3.
 ---
 

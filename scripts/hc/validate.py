@@ -19,17 +19,27 @@ def evidence_errors(chain: artifacts.Chain, records: list[journal.Record] | None
         errs.extend(journal_errs)
     checked_tasks = sorted((t for t in chain.tasks if t.checked), key=lambda t: int(t.tid[1:]))
     for task in checked_tasks:
-        cmd = grammar.verify_command(list(task.verify), "test")
-        if cmd is None or not cmd.strip():
-            errs.append(f"{task.tid} is checked but registers no verify command for gate test")
-            continue
-        task_records = journal.records_for(records, chain.slug, task.tid, "test")
-        if not task_records:
-            errs.append(f"no journal evidence for {task.tid}")
-            continue
-        last = task_records[-1]
-        if last.exit_code != 0:
-            errs.append(f"last journal record failed for {task.tid} (exit={last.exit_code})")
+        clauses = list(task.verify)
+        exemptions = grammar.parse_gate_na(task.tail) if chain.strict_gates else []
+        for gate in grammar.RUN_GATES if chain.strict_gates else ("test",):
+            cmd = grammar.verify_command(clauses, gate)
+            if gate != "test" and cmd is None:
+                continue
+            if gate in exemptions:
+                errs.append(f"{task.tid} registers {gate} and also declares GATE-NA({gate})")
+            if cmd is None or not cmd.strip():
+                errs.append(f"{task.tid} is checked but registers no verify command for gate {gate}")
+                continue
+            task_records = journal.records_for(records, chain.slug, task.tid, gate)
+            label = task.tid if gate == "test" else f"{task.tid} gate {gate}"
+            if not task_records:
+                errs.append(f"no journal evidence for {label}")
+                continue
+            last = task_records[-1]
+            if last.cmd.strip() != cmd.strip():
+                errs.append(f"{task.tid} verify command changed; rerun {gate} gate")
+            if last.exit_code != 0:
+                errs.append(f"last journal record failed for {label} (exit={last.exit_code})")
     return errs
 
 

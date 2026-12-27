@@ -163,8 +163,14 @@ def append_record(
     }
     path.parent.mkdir(parents=True, exist_ok=True)
     line = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
-    with path.open("a", encoding="utf-8", newline="\n") as fh:
-        fh.write(line + "\n")
+    with path.open("a+b") as fh:
+        size = fh.seek(0, 2)
+        separator = b""
+        if size:
+            fh.seek(-1, 2)
+            if fh.read(1) not in (b"\r", b"\n"):
+                separator = b"\n"
+        fh.write(separator + (line + "\n").encode("utf-8"))
 
 
 def records_for(records: list[Record], slug: str, task: str, gate: str = "test") -> list[Record]:

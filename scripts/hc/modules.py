@@ -34,15 +34,20 @@ def _cdd(chain: artifacts.Chain, root: Path) -> list[str]:
     if not contract_path.is_file():
         errs.append(f"contract file missing: {contract}")
         return errs
-    contract_cmds = [grammar.verify_command(list(task.verify), "contract") for task in chain.tasks if task.checked]
-    if not any(cmd is not None and cmd.strip() for cmd in contract_cmds):
+    contract_cmds = {
+        task.tid: cmd.strip()
+        for task in chain.tasks
+        if task.checked and (cmd := grammar.verify_command(list(task.verify), "contract")) and cmd.strip()
+    }
+    if not contract_cmds:
         errs.append("cdd requires a checked task with a non-empty verify[contract]: command")
     if not chain.declares_journal:
         return errs
     records, _errors = journal.read_records(chain.evidence_path, expected_slug=chain.slug)
     contract_records = [r for r in records if r.slug == chain.slug and r.gate == "contract"]
-    if not contract_records or contract_records[-1].exit_code != 0:
-        errs.append("contract gate not green")
+    last = contract_records[-1] if contract_records else None
+    if last is None or last.exit_code != 0 or contract_cmds.get(last.task) != last.cmd.strip():
+        errs.append("contract gate not green (rerun a registered contract command on a checked task)")
     return errs
 
 
@@ -81,7 +86,8 @@ def _tdd(chain: artifacts.Chain, root: Path) -> list[str]:
     for task in checked_tasks:
         if any(reason.strip() for reason in task.tdd_na_reasons):
             continue
-        task_records = [r for r in records if r.slug == chain.slug and r.task == task.tid and r.gate == "test"]
+        cmd = grammar.verify_command(list(task.verify), "test")
+        task_records = [r for r in journal.records_for(records, chain.slug, task.tid) if r.cmd.strip() == cmd]
         if not task_records:
             errs.append(f"tdd {task.tid} missing test gate record")
             continue

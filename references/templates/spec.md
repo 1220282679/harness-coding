@@ -3,6 +3,7 @@
 <!-- Optional v3 header fields: keep them above the first '##' heading. -->
 <!-- Method: sdd, adr, cdd, bdd, tdd -->
 <!-- Evidence: journal -->
+<!-- Quality-Gates: strict applies to a Full journal chain when explicitly needed. -->
 <!-- Contract: docs/contracts/openapi.yaml -->
 <!-- Assumptions:
 - A1 [confirmed]: <decision + rationale>

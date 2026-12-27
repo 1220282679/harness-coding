@@ -12,6 +12,9 @@ Assumptions:
 - A1 [confirmed]: <decision + rationale>
 - A2 [unconfirmed] [risk=safety]: <assumption needing explicit confirmation>
 
+## Method rationale
+<Why a single intent fits, which methods inform the plan, and why any plausible optional modules are unnecessary.>
+
 ## Intent Additions
 <!-- Follow-ups to the same chain: add a line per addition with its verify command. -->
 - <follow-up requirement>; verify: <command>

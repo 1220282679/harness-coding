@@ -31,18 +31,18 @@ REVIEW_LIKE_RE = re.compile(
 GATE_NA_RE = re.compile(r"GATE-NA\((\w+)\)")
 ADR_LINK_RE = re.compile(r"→\s*(docs/adr/[^\s)]+?\.md)")
 
-RUN_GATES: tuple[str, ...] = ("lint", "format", "type", "test", "contract")
-EXEMPT_GATES: tuple[str, ...] = ("lint", "format", "type", "test")
+EXEMPT_GATES: tuple[str, ...] = ("lint", "format", "type", "build", "test")
+RUN_GATES: tuple[str, ...] = (*EXEMPT_GATES, "contract")
 METHODS: tuple[str, ...] = ("sdd", "adr", "cdd", "bdd", "tdd")
 LEVELS: tuple[str, ...] = ("blocker", "major", "minor")
 PROFILE_SIGNATURES: tuple[str, ...] = ("spec.md", "intent.md")
-HEAD_FIELDS: tuple[str, ...] = ("Method", "Evidence", "Contract", "Assumptions")
+HEAD_FIELDS: tuple[str, ...] = ("Method", "Evidence", "Contract", "Assumptions", "Quality-Gates")
 
 ASSUMPTION_LINE_RE = re.compile(
     r"^\s*[-*+]\s*A\d+\s*(?:\[(confirmed|unconfirmed)\]\s*(\[risk=safety\])?)?\s*:\s*(.*\S)\s*$"
 )
-HEADER_FIELD_RE = re.compile(r"^[ \t]*(Method|Evidence|Contract|Assumptions)\s*:\s*(.*)$")
-HEADER_FIELD_ANY_RE = re.compile(r"^[ \t]*(Method|Evidence|Contract|Assumptions)\s*:")
+HEADER_FIELD_ANY_RE = re.compile(rf"^[ \t]*({'|'.join(HEAD_FIELDS)})\s*:")
+HEADER_FIELD_RE = re.compile(HEADER_FIELD_ANY_RE.pattern + r"\s*(.*)$")
 
 ASSUMPTION_ID_RE = re.compile(r"^\s*[-*+]\s*(A\d+)\b")
 TASK_ID_RE = re.compile(r"^T[1-9]\d*\Z")
@@ -69,50 +69,51 @@ _TDD_NA_CLAUSE_RE = re.compile(r"^TDD-NA\(\s*([^)]*)\)[ \t]*\Z")
 _DECLARATION_RE = re.compile(r"^\s*-\s*GATE-NA\((\w+)\)\s*:\s*(.*)$")
 
 
+_SECTION_HEADING_RE = re.compile(r"^ {0,3}##(?=[ \t]|$)[ \t]*(.*)$", re.M)
+
+
+def _section_name(match: re.Match[str]) -> str:
+    return re.sub(r"(?:^|[ \t]+)#+[ \t]*$", "", match[1]).strip()
+
+
 def head_region(text: str) -> str:
     """Return everything before the first '## ' style heading."""
-    m = re.search(r"^##\s", text, re.M)
+    m = _SECTION_HEADING_RE.search(text)
     return text[: m.start()] if m else text
 
 
 def has_section(text: str, name: str) -> bool:
     """True when an active '## <name>' heading exists (comments/code ignored)."""
-    clean = strip_code_and_comments(text)
-    return re.search(rf"^## {re.escape(name)}\s*$", clean, re.M) is not None
+    return active_section_bounds(text, name) is not None
 
 
 def section(text: str, name: str) -> str:
     """Return the body of a '## <name>' section ('' when absent)."""
-    clean = strip_code_and_comments(text)
-    m = re.search(rf"^## {re.escape(name)}\s*$", clean, re.M)
-    if not m:
+    lines = visible_lines(text)
+    bounds = _section_bounds(lines, name)
+    if bounds is None:
         return ""
-    rest = clean[m.end() :]
-    nxt = re.search(r"^## ", rest, re.M)
-    body = rest[: nxt.start()] if nxt else rest
-    return body.strip()
+    start, end = bounds
+    return "\n".join(lines[start + 1 : end]).strip()
 
 
 def duplicate_sections(text: str, names: Collection[str]) -> list[str]:
     """Return names whose '## <name>' heading appears more than once."""
-    clean = strip_code_and_comments(text)
     counts: dict[str, int] = {}
-    for line in clean.splitlines():
-        for name in names:
-            if re.match(rf"^## {re.escape(name)}\s*$", line):
-                counts[name] = counts.get(name, 0) + 1
-                break
+    for line in visible_lines(text):
+        if m := _SECTION_HEADING_RE.match(line):
+            name = _section_name(m)
+            counts[name] = counts.get(name, 0) + 1
     return [name for name in names if counts.get(name, 0) > 1]
 
 
 def without_sections(text: str, names: Collection[str]) -> str:
-    clean = strip_code_and_comments(text)
     out: list[str] = []
-    skip: str | None = None
-    for line in clean.splitlines():
-        m = re.match(r"^## (.+?)\s*$", line)
+    skip = False
+    for line in visible_lines(text):
+        m = _SECTION_HEADING_RE.match(line)
         if m:
-            skip = m.group(1) if m.group(1) in names else None
+            skip = _section_name(m) in names
             continue
         if not skip:
             out.append(line)
@@ -169,7 +170,7 @@ def header_fields(text: str) -> dict[str, str]:
 def misplaced_header_fields(text: str) -> list[str]:
     """Header-like lines appearing after the first '##' heading."""
     clean = strip_code_and_comments(text)
-    m = re.search(r"^##\s", clean, re.M)
+    m = _SECTION_HEADING_RE.search(clean)
     if not m:
         return []
     body = clean[m.start() :]
@@ -513,13 +514,19 @@ def visible_lines(text: str) -> list[str]:
 
 def active_section_bounds(text: str, name: str) -> tuple[int, int] | None:
     """Return (heading_line, next_active_heading_line) indices for a '## <name>' section."""
-    visible = visible_lines(text)
+    return _section_bounds(visible_lines(text), name)
+
+
+def _section_bounds(visible: list[str], name: str) -> tuple[int, int] | None:
     start: int | None = None
     for idx, line in enumerate(visible):
+        m = _SECTION_HEADING_RE.match(line)
+        if m is None:
+            continue
         if start is None:
-            if re.match(rf"^## {re.escape(name)}\s*$", line):
+            if _section_name(m) == name:
                 start = idx
-        elif re.match(r"^## ", line):
+        else:
             return start, idx
     if start is not None:
         return start, len(visible)

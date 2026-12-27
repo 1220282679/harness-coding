@@ -1,7 +1,7 @@
 # <slug> tasks
 
 <!-- Optional syntax:
-  verify[<gate>]: <cmd>  registers a gate-specific command (lint, format, type, test, contract);
+  verify[<gate>]: <cmd>  registers a gate-specific command (lint, format, type, build, test, contract);
                          flat verify: <cmd> is the test gate.
   An explicit empty verify[test]: counts as registered with no command and does not fall back.
   TDD-NA(<reason>) on a non-code task exempts red-then-green only, not the test record. -->

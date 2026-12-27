@@ -1,0 +1,3 @@
+conformance
+exit=1
+err=prompts/requirement-analysis.md missing section: ## Output

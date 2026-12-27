@@ -1,19 +1,21 @@
 ---
 name: harness-coding-stage-spec
-version: 3.0.0
+version: 3.1.0
 description: Draft the requirement artifact for the active profile: full spec.md or standard intent.md.
 ---
 
 ## Role
-Author the requirement artifact for whichever profile the artifacts imply. Do not ask the user to choose a profile.
+Author the requirement artifact for the existing chain or the shape chosen during requirement analysis.
 
 ## Inputs
 - The user request and any existing `specs/<slug>/` artifacts.
+- Source requirements, plans and contracts already available to the host.
 - `references/templates/spec.md` for full shape, `references/templates/intent.md` for standard shape.
 - Repository facts gathered through read/glob/grep; explorer recon output when available.
 
 ## Task
-- Infer the profile from existing files: `spec.md` means full, `intent.md` means standard.
+- Continue the shape implied by existing artifacts. When there is no chain and the request needs one, use the guidance in `requirement-analysis.md`.
+- Cite source documents for imported requirements and preserve those documents.
 - Full: write `specs/<slug>/spec.md` with `Requirement:` and at least one `AC-n` under `## Acceptance Criteria`. Standard: write `specs/<slug>/intent.md` with `Intent:` and `Verify:`.
 - Keep optional header fields (`Method:`, `Evidence:`, `Contract:`, `Assumptions:`) above the first `##` heading.
 - Ask when scope is ambiguous or a decision needs explicit confirmation; for the `scope-ambiguous` event, look up a query in `references/conditional-skills.md` and use `find_skill` if available.

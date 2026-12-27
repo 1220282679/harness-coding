@@ -21,10 +21,13 @@ REQUIRED_PROMPTS = (
     "role-explorer.md",
     "role-implementer.md",
     "role-reviewer.md",
+    "project-analysis.md",
+    "requirement-analysis.md",
 )
 STAGE_SECTIONS = ("Role", "Inputs", "Task", "Exit", "Output", "Limits")
 TASK_SECTIONS = ("Task", "Inputs", "Verify", "Output", "Stop")
 ROLE_SECTIONS = ("Role", "Profile", "Skills", "Rules", "Output Format", "Limits")
+ANALYSIS_SECTIONS = ("Inputs", "Task", "Output")
 REQUIRED_CAPABILITIES = (
     "read",
     "write",
@@ -39,7 +42,7 @@ REQUIRED_CAPABILITIES = (
     "find_skill",
     "web_search",
 )
-REQUIRED_TEMPLATES = ("spec.md", "plan.md", "tasks.md", "intent.md", "adr.md", "output-contract.md")
+REQUIRED_TEMPLATES = ("spec.md", "plan.md", "tasks.md", "intent.md", "adr.md", "output-contract.md", "agents.md")
 REQUIRED_PROFILES = ("full", "standard")
 
 
@@ -205,6 +208,8 @@ def _required_sections(filename: str) -> tuple[str, ...]:
         return TASK_SECTIONS
     if filename.startswith("role-"):
         return ROLE_SECTIONS
+    if filename in ("project-analysis.md", "requirement-analysis.md"):
+        return ANALYSIS_SECTIONS
     return ()
 
 
@@ -266,6 +271,8 @@ def _check_5(refs_dir: Path) -> list[str]:
     for name in REQUIRED_TEMPLATES:
         if not (templates_dir / name).is_file():
             errs.append(f"templates/{name} missing")
+    if not (refs_dir / "project-context.md").is_file():
+        errs.append("project-context.md missing")
     return errs
 
 

@@ -1,6 +1,6 @@
 ---
 name: harness-coding-template-output-contract
-version: 3.0.0
+version: 3.1.0
 description: Close-out reply contract for harness-coding v3. Structures the chat reply from artifacts plus the diff, with optional journal evidence. No report file is ever written.
 ---
 

@@ -18,7 +18,7 @@ Background: v2.5.0 (baseline `f6ae29e`) spread behavior across monolithic script
 - AC-3: `artifact-check.py --fixtures fixtures/`, `--migrate-fixtures fixtures/migrate/`, `find-skill.py --fixtures fixtures/skills/`, and `artifact-check.py specs/` all pass, with the v2-era fixtures updated to the v3 shape
 - AC-4: `references/flow.toml` is schema 2 with `full` (spec.md) and `standard` (intent.md) profiles; `--flow` and `--next` project from artifacts alone; `--conformance references/` passes all 7 checks
 - AC-5: `Method:` in a full `spec.md` activates opt-in modules `adr` (linked five-section ADR), `cdd` (`Contract:` file plus green contract gate), `bdd` (`[scenario]` AC with Given/When/Then), and `tdd` (failing test before green, with reasoned `TDD-NA`), while undeclared modules are ignored and templates exist
-- AC-6: the v3 docs surface ships `SKILL.md` at <=90 lines, 9 prompt files under `references/prompts/`, 6 templates under `references/templates/`, and zero `§` characters in `SKILL.md`, `references/**/*.md`, and `scripts/**/*.py`
+- AC-6: the v3 docs surface ships `SKILL.md` at <=90 lines, all required prompts and templates verified by conformance, and zero `§` characters in `SKILL.md`, `references/**/*.md`, and `scripts/**/*.py`
 - AC-7: two consecutive `python scripts/build-dist.py` runs produce the same zip sha256, and `.github/workflows/release.yml` runs `artifact-check.py --conformance references/` alongside the fixture and specs gates on both lanes
 
 ## Non-goals

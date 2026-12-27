@@ -1,6 +1,6 @@
 ---
 name: harness-coding-stage-close
-version: 3.0.0
+version: 3.1.0
 description: Validate the chain, confirm no blocking findings remain, and deliver the close-out reply.
 ---
 

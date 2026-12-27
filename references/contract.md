@@ -1,6 +1,6 @@
 ---
 name: harness-coding-contract
-version: 3.0.0
+version: 3.1.0
 description: Capability contract for harness-coding v3. Defines the 7 required and 5 optional capabilities, command and approval discipline, and degradation rules. Resolve every capability at runtime against the tools visible in the live session; there is no adapter layer and no stored host table.
 ---
 

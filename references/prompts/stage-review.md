@@ -1,6 +1,6 @@
 ---
 name: harness-coding-stage-review
-version: 3.0.0
+version: 3.1.0
 description: Review the change against artifacts and record graded findings in the owning Review section.
 ---
 

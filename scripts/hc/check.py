@@ -23,10 +23,7 @@ ROOT = Path(__file__).resolve().parent.parent.parent
 
 def _infer_root(task_dir: Path) -> Path:
     """Repository root for a task directory: <repo>/specs/<slug> -> <repo>; else cwd."""
-    resolved = task_dir.resolve()
-    if resolved.parent.name == "specs":
-        return resolved.parent.parent
-    return Path.cwd()
+    return artifacts.repository_root(task_dir, fallback=Path.cwd())
 
 
 @contextlib.contextmanager
@@ -66,7 +63,7 @@ def _unreadable_file(path: Path) -> Iterator[None]:
 
 USAGE = (
     "usage: artifact-check.py <specs_dir>... | --fixtures <dir> | --migrate <specs_dir>... [--dry-run] "
-    "| --flow <slug_dir> | --next <slug_dir> | --run-gate <slug_dir> <T-id> <gate> "
+    "| --flow <slug_dir> | --require-close <slug_dir> | --next <slug_dir> | --run-gate <slug_dir> <T-id> <gate> "
     "| --conformance <references_dir> | --migrate-fixtures <dir>"
 )
 
@@ -799,9 +796,7 @@ def _run_validate(args: list[str]) -> int:
             task_dirs = [d]
         else:
             task_dirs = sorted(
-                p
-                for p in d.iterdir()
-                if p.is_dir() and ((p / "spec.md").is_file() or (p / "intent.md").is_file())
+                p for p in d.iterdir() if p.is_dir() and ((p / "spec.md").is_file() or (p / "intent.md").is_file())
             )
         if not task_dirs:
             all_errs.append(f"{d}: no task artifacts found (expected spec.md/intent.md or slug subdirectories)")
@@ -841,9 +836,9 @@ def main(argv: list[str]) -> int:
         if len(rest) != 1:
             return _usage_error("--conformance expects exactly one references directory")
         return conformance.run(Path(rest[0]))
-    if mode == "--flow":
+    if mode in ("--flow", "--require-close"):
         if len(rest) != 1:
-            return _usage_error("--flow expects exactly one slug directory")
+            return _usage_error(f"{mode} expects exactly one slug directory")
         slug_dir = Path(rest[0])
         precondition = artifacts.directory_precondition(slug_dir)
         if precondition is not None:
@@ -858,6 +853,8 @@ def main(argv: list[str]) -> int:
             print("no artifacts found (no spec.md or intent.md to project)", file=sys.stderr)
             return 1
         print(flow.render_flow(proj))
+        if mode == "--require-close" and proj.node != "close":
+            return 1
         return proj.exit_code
     if mode == "--next":
         if len(rest) != 1:

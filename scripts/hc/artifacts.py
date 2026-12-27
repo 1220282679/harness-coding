@@ -7,8 +7,12 @@ No journal access here: artifacts only reads markdown artifacts.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-import re
+import os
 from pathlib import Path
+import re
+import shutil
+import stat
+import tempfile
 
 from hc import grammar
 
@@ -61,6 +65,10 @@ class Chain:
         return self.profile == "full" and self.header_fields.get("Evidence", "") == "journal"
 
     @property
+    def strict_gates(self) -> bool:
+        return self.declares_journal and self.header_fields.get("Quality-Gates") == "strict"
+
+    @property
     def methods(self) -> list[str]:
         if self.profile != "full":
             # standard intent.md declares no Method: modules; header validation
@@ -91,17 +99,41 @@ def _read_preserving_eol(path: Path) -> str:
     """Read text without newline translation; OSError propagates (migration must abort)."""
     if not path.is_file():
         return ""
-    with path.open("r", encoding="utf-8", errors="replace", newline="") as fh:
-        return fh.read()
+    try:
+        with path.open("r", encoding="utf-8", newline="") as fh:
+            return fh.read()
+    except UnicodeDecodeError as exc:
+        raise OSError(f"invalid UTF-8: {exc}") from exc
 
 
 def _write_preserving_eol(path: Path, text: str) -> None:
-    with path.open("w", encoding="utf-8", newline="") as fh:
-        fh.write(text)
+    target = path.resolve()
+    if not target.stat().st_mode & (stat.S_IWUSR | stat.S_IWGRP | stat.S_IWOTH):
+        raise PermissionError(f"read-only file: {target}")
+    # Preserve the existing write-access requirement when directory permissions
+    # alone would allow replacing a file that the caller cannot write.
+    with target.open("r+b"):
+        pass
+    temporary: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", newline="", dir=target.parent, delete=False) as fh:
+            temporary = Path(fh.name)
+            fh.write(text)
+        shutil.copymode(target, temporary)
+        os.replace(temporary, target)
+    finally:
+        if temporary is not None and temporary.exists():
+            temporary.chmod(stat.S_IREAD | stat.S_IWRITE)
+            temporary.unlink()
 
 
 class MigrationError(RuntimeError):
     """A migration read or write failed; the chain must not be reported as migrated."""
+
+
+def repository_root(task_dir: Path, *, fallback: Path) -> Path:
+    resolved = task_dir.resolve()
+    return resolved.parent.parent if resolved.parent.name == "specs" else fallback
 
 
 def directory_precondition(path: Path) -> str | None:
@@ -304,7 +336,7 @@ def _gate_exemption_errors(task_text: str, decl_text: str, where: str, decl_wher
             errs.append(f"{decl_where}: duplicate GATE-NA({gate}) declaration")
         declared.add(gate)
         if gate not in grammar.EXEMPT_GATES:
-            errs.append(f"{decl_where}: GATE-NA({gate}) -- unknown gate (use lint/format/type/test)")
+            errs.append(f"{decl_where}: GATE-NA({gate}) -- unknown gate (use {'/'.join(grammar.EXEMPT_GATES)})")
         elif not reason:
             errs.append(f"{decl_where}: GATE-NA({gate}) declaration needs a reason and scope")
     used: set[str] = set()
@@ -322,7 +354,7 @@ def _gate_exemption_errors(task_text: str, decl_text: str, where: str, decl_wher
             seen_gates.add(gate)
             used.add(gate)
             if gate not in grammar.EXEMPT_GATES:
-                errs.append(f"{where}: GATE-NA({gate}) -- unknown gate (use lint/format/type/test)")
+                errs.append(f"{where}: GATE-NA({gate}) -- unknown gate (use {'/'.join(grammar.EXEMPT_GATES)})")
             elif gate not in declared:
                 errs.append(
                     f"{where}: uses GATE-NA({gate}) but spec/intent declares no matching "
@@ -449,6 +481,11 @@ def _header_field_errors(chain: Chain) -> list[str]:
                     errs.append(f"{owning_where}: unknown Method: {method}")
             elif field_name == "Evidence" and value and value != "journal":
                 errs.append(f"{owning_where}: unknown Evidence: {value} (supported: journal)")
+            elif field_name == "Quality-Gates":
+                if value != "strict":
+                    errs.append(f"{owning_where}: unknown Quality-Gates: {value!r} (supported: strict)")
+                elif not chain.declares_journal:
+                    errs.append(f"{owning_where}: Quality-Gates: strict requires Evidence: journal")
     else:
         owning_where = f"{w}/intent.md"
         for field_name in grammar.misplaced_header_fields(chain.intent_text):
@@ -456,7 +493,7 @@ def _header_field_errors(chain: Chain) -> list[str]:
         for field_name in duplicated_fields:
             errs.append(f"{owning_where}: duplicate header field '{field_name}:'")
         errs.extend(duplicate_field_errors(chain.intent_text, ("Intent", "Verify"), owning_where))
-        for field_name in ("Method", "Evidence", "Contract"):
+        for field_name in ("Method", "Evidence", "Contract", "Quality-Gates"):
             if field_name in seen_fields:
                 errs.append(f"{owning_where}: {field_name}: not supported in intent.md (requires spec.md)")
     return errs
@@ -638,6 +675,18 @@ def _skipped_line(d: Path, gate: str) -> str:
     return f"{d.as_posix()}: SKIPPED unknown gate GATE-NA({gate}) (cannot migrate; validator still errors)"
 
 
+def _migrate_declarations(path: Path, text: str, gates: set[str], dry_run: bool) -> None:
+    candidate = _add_declarations(text, gates)
+    declared = {gate for gate, _ in grammar.gate_declarations(grammar.section(candidate, "Gate Exemptions"))}
+    if not gates <= declared:
+        raise MigrationError(f"{path.as_posix()}: new gate declarations would be inactive (check comments and fences)")
+    if not dry_run:
+        try:
+            _write_preserving_eol(path, candidate)
+        except OSError as exc:
+            raise MigrationError(f"cannot write {path.as_posix()}: {exc}") from exc
+
+
 def migrate_chain(d: Path, dry_run: bool = False) -> tuple[list[str], list[str]]:
     """Return (applied actions, skipped unknown-gate lines) for one chain.
 
@@ -667,11 +716,8 @@ def migrate_chain(d: Path, dry_run: bool = False) -> tuple[list[str], list[str]]
         if used:
             actions.append(f"{d.as_posix()}: spec declares {', '.join(f'GATE-NA({g})' for g in sorted(used))}")
         skipped.extend(_skipped_line(d, gate) for gate in sorted(unknown))
-        if used and not dry_run:
-            try:
-                _write_preserving_eol(spec_path, _add_declarations(spec, used))
-            except OSError as exc:
-                raise MigrationError(f"cannot write {spec_path.as_posix()}: {exc}") from exc
+        if used:
+            _migrate_declarations(spec_path, spec, used, dry_run)
     elif "intent.md" in names:
         path = d / "intent.md"
         try:
@@ -682,9 +728,6 @@ def migrate_chain(d: Path, dry_run: bool = False) -> tuple[list[str], list[str]]
         if used:
             actions.append(f"{d.as_posix()}: intent declares {', '.join(f'GATE-NA({g})' for g in sorted(used))}")
         skipped.extend(_skipped_line(d, gate) for gate in sorted(unknown))
-        if used and not dry_run:
-            try:
-                _write_preserving_eol(path, _add_declarations(text, used))
-            except OSError as exc:
-                raise MigrationError(f"cannot write {path.as_posix()}: {exc}") from exc
+        if used:
+            _migrate_declarations(path, text, used, dry_run)
     return actions, skipped

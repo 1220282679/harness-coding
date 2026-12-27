@@ -1,6 +1,6 @@
 ---
 name: harness-coding-task-template
-version: 3.0.0
+version: 3.1.0
 description: Task dispatch template for a single registered task in specs/{{slug}}.
 ---
 
@@ -11,6 +11,7 @@ description: Task dispatch template for a single registered task in specs/{{slug
 - The owning artifacts under `specs/{{slug}}/` (full: `spec.md`, `plan.md`, `tasks.md`; standard: `intent.md`).
 - The acceptance criteria cited by `{{task_id}}`, the assumptions, and the non-goals.
 - Same-layer, same-shape files and tests in the repository.
+- Relevant files and constraints for this task. Name the files and summarize the applicable instructions when preparing the task.
 
 ## Verify
 - Registered command: `{{verify}}`
@@ -18,6 +19,12 @@ description: Task dispatch template for a single registered task in specs/{{slug
 - If a gate cannot apply, cite the declared `GATE-NA(<gate>)` reason and scope instead of skipping silently.
 
 ## Output
+- Before execution, fill in these five labeled lines. Use the progress update or authorized delegation instructions. This brief stays in the session.
+  - **Task** — `{{task_id}}` and `{{task_description}}`
+  - **Files** — paths in scope
+  - **Acceptance** — cited criteria and observable results
+  - **Constraints** — relevant rules, including what evidence must be preserved and what permits closing the task
+  - **Verify** — exact registered command or commands
 - What changed, where, the real verification output summary, and any remaining risk.
 
 ## Stop

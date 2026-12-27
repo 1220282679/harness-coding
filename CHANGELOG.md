@@ -7,6 +7,23 @@ description: Release history for the harness-coding skill. Covers the v2 artifac
 
 > **发布策略**（2026-11-17 起采用批量发布制）：版本 = 发布动作，不是变更动作（1 version = N chains）。日常变更只 commit + 全量门禁，latest 滚动 Release 由 CI 自动覆盖；CHANGELOG 在发布时一次性汇总，每条变更一行，根因长叙述见 `specs/` 各链的 tasks 证据与 Review 区。
 
+## v3.1.0
+
+### Added
+
+- Project context and requirement analysis prompts derive tasks from existing host artifacts. Project instructions can be maintained on request.
+- Execute-stage handoff projects the chain, loads the stage prompt, and prepares the five-field task brief before verification.
+- Full Journal chains can opt into `Quality-Gates: strict` to require passing evidence for each registered gate on checked tasks. The gate list also supports `build`.
+- `artifact-check.py --require-close` provides a read-only delivery status check for CI and automation.
+- Independent Codex evaluations cover implicit activation and V1–V16 engineering scenarios.
+
+### Fixed
+
+- Journal appends preserve previous records. Evidence checks enforce matching commands for test, contract and TDD records under their respective rules.
+- Legacy exemption migration preserves source bytes on failure. Reports resolve the artifact repository when deriving Git changes.
+- Review blockers are detected across supported Markdown heading forms. Saved architectural implementation plans include a resumable Full chain and linked ADR.
+- Rolling CI release handling avoids publishing superseded builds.
+
 ## v3.0.0 — 2026-12-24
 
 Breaking rebuild of `main` from the v2.5.0 baseline into a stdlib, kernel-driven harness (C0 to C5). v2-era artifacts require migration: v3 collects ACs only from the canonical `## Acceptance Criteria` section and requires task lines in both profiles; the old channel model, adapter layer, and host config files are gone.
