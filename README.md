@@ -1,142 +1,142 @@
 # harness-coding
 
-**简体中文** · [English](README.en.md)
+[简体中文](README.zh-CN.md) · **English**
 
-**让编程 Agent 根据项目现状拆解需求、执行任务，并用实际验证结果说明交付状态。**
+**Give your coding agent a way to turn project requirements into tasks and verify what it delivers.**
 
-harness-coding 是一套可安装到 Agent 宿主的 Skill。它会读取已有项目规则、需求文档、设计方案和接口契约，结合当前代码判断工作范围。简单修改可以直接处理，复杂变更可以保存规格、计划和任务，供后续会话继续执行。
+harness-coding is a Skill you install in an agent host. It uses existing project rules, requirements, designs, API contracts, and source code to scope the work. The agent can handle simple changes directly and save specifications, plans, and tasks for larger changes so work can resume in a later session.
 
-[下载 v3.1.0](https://github.com/1220282679/harness-coding/releases/tag/v3.1.0) · [使用入口](SKILL.md) · [行为评估](evals/README.md) · [版本记录](CHANGELOG.md) · [MIT 许可](LICENSE)
+[Download v3.1.0](https://github.com/1220282679/harness-coding/releases/tag/v3.1.0) · [Skill entry point](SKILL.md) · [Behavior evaluations](evals/README.md) · [Changelog](CHANGELOG.md) · [MIT License](LICENSE)
 
-## 快速开始
+## Quick start
 
-运行脚本需要 Python 3.11 或更高版本，仅依赖标准库。宿主负责读取 Skill、操作文件和执行命令。
+The runtime scripts require Python 3.11 or later and use only the standard library. The host reads the Skill, manages file access, and runs commands.
 
-1. 从发布页下载 `harness-coding-v3.1.0.zip` 并解压。
-2. 将 `harness-coding` 目录复制或链接到宿主的技能目录。以项目级安装为例，确认入口位于 `.agents/skills/harness-coding/SKILL.md`。
-3. 在目标项目中开启新会话，输入下面的请求。
+1. Download and extract `harness-coding-v3.1.0.zip` from the release page.
+2. Copy or link the `harness-coding` directory into your host's skill directory. For a project using the shared skill directory, the entry point is `.agents/skills/harness-coding/SKILL.md`.
+3. Start a new session in the target project and try this request.
 
-> 使用 harness-coding 分析这个项目。说明主要模块、现有测试和验证命令。只做分析，不修改文件。
+> Use harness-coding to analyze this project. Describe the main modules, existing tests, and commands for verifying changes. Keep the analysis read-only.
 
-也可以从源码构建。在本仓库根目录运行以下命令，然后安装生成的 `dist/harness-coding/`。
+To build from source, run these commands in the repository root and install the resulting `dist/harness-coding/` directory.
 
 ```bash
 python scripts/build-dist.py
 python scripts/build-dist.py --check
 ```
 
-第一条命令生成安装目录和可复现的 ZIP。第二条命令只读核对两者与源码是否一致。
+The first command creates the installation directory and a reproducible ZIP. The second checks that both match the source files without writing to disk.
 
-### 安装位置
+### Installation paths
 
-下表列出常见目录，具体以宿主配置为准。项目级安装适合在单个仓库试用，用户级安装适合跨项目复用。
+Check your host configuration for the actual paths. Use a project-level installation to try the Skill in one repository or a user-level installation to use it across projects.
 
-| 宿主或约定 | 项目级目录 | 用户级目录 |
+| Host or convention | Project-level path | User-level path |
 | --- | --- | --- |
-| 共享技能目录 | `.agents/skills/` | `~/.agents/skills/` |
+| Shared skill directory | `.agents/skills/` | `~/.agents/skills/` |
 | Codex | `.codex/skills/` | `~/.codex/skills/` |
 | Claude Code | `.claude/skills/` | `~/.claude/skills/` |
 | OpenCode | `.opencode/skills/` | `~/.opencode/skills/` |
 | WorkBuddy | `.workbuddy/skills/` | `~/.workbuddy/skills/` |
 
-文件访问和命令审批由宿主管理。配置权限时请使用实际安装路径。`--run-gate` 会执行项目任务中登记的命令，运行前应核对命令内容和执行范围。
+The host controls file access and command approvals. Use the actual installation path when configuring permissions. Review the registered command and its scope before using `--run-gate` to run it.
 
-## 可以怎样使用
+## Example requests
 
-| 场景 | 可以直接发给 Agent 的请求 |
+| Scenario | Request for the agent |
 | --- | --- |
-| 接手已有项目 | 梳理订单模块的数据流，指出关键文件和现有测试覆盖的行为。 |
-| 拆解已有需求 | 对照 PRD 和 OpenAPI 拆解订单查询任务，列出冲突和待确认项，先保存计划。 |
-| 修复缺陷 | 重复提交订单会产生两条记录。先写出能复现问题的测试，再修复并复跑。 |
-| 记录架构决策 | 比较两种缓存失效方案，确认选型后保存 ADR 和实施计划。 |
-| 跨会话继续 | 继续处理 `specs/order-search/`，检查上次进度，执行下一项任务及其验证。 |
-| 交付评审 | 检查验收条件、测试证据和未解决的评审意见，判断是否可以关闭。 |
+| Take over an existing project | Trace the data flow in the order module. Point out the key files and the behaviors covered by existing tests. |
+| Break down existing requirements | Use the PRD and OpenAPI spec to break down order search into tasks. List conflicts and open questions, then save the plan. |
+| Fix a bug | Submitting an order twice creates two records. Write a test that reproduces the issue, fix it, and rerun the test. |
+| Record an architecture decision | Compare two cache invalidation approaches. Once we agree on one, save an ADR and an implementation plan. |
+| Resume work in a new session | Continue `specs/order-search/`. Check the previous progress, then run the next task and its verification. |
+| Review delivery readiness | Check the acceptance criteria, test evidence, and open review findings. Determine whether the work can be closed. |
 
-只读分析可以直接给出结论。若需要维护项目级 `AGENTS.md`，可明确要求 Agent 将已核实的构建命令、测试入口和长期约束写入其中，并保留已有规则。单次需求的进度记录在对应任务目录中。详见[项目上下文规则](references/project-context.md)。
+For read-only analysis, the agent can report its findings directly. To maintain a project-level `AGENTS.md`, ask the agent to record verified build commands, test entry points, and lasting constraints while preserving existing rules. Progress on an individual request belongs in its task directory. See the [project context rules](references/project-context.md).
 
-## 如何选择工作流程
+## How the workflow is chosen
 
-Agent 优先复用宿主提供的材料和已有任务。新需求按范围与追踪需要选择记录方式，后续会话根据 `specs/<需求标识>/` 中的文件推导当前阶段。
+The agent starts with the material and tasks already available in the host. It chooses how to record new work based on scope and traceability. Later sessions derive the current stage from the files in `specs/<slug>/`.
 
-| 方式 | 适用情况 | 保存内容 |
+| Mode | When to use it | What gets saved |
 | --- | --- | --- |
-| 直接处理 | 咨询、简单修改、只需结论的审查 | 按需直接回复或修改目标文件 |
-| Standard | 单一目标、需要记录任务和验证结果 | `intent.md`，包含意图、命令、任务和评审 |
-| Full | 多项验收条件、跨模块设计、需要独立评审 | `spec.md`、`plan.md`、`tasks.md`，按需附加决策记录和验证日志 |
+| Direct | Questions, small edits, and reviews that only need a verdict | A response or changes to the relevant files |
+| Standard | A single objective with tasks and verification to track | `intent.md` with the intent, commands, tasks, and review |
+| Full | Multiple acceptance criteria, cross-module design, or a separate review stage | `spec.md`, `plan.md`, and `tasks.md`, with decision records and verification logs as needed |
 
-例如，订单查询新增筛选条件时，Agent 会先核对已有接口定义和空结果行为。如果需要变更公共契约，可在 Full 规格中声明 CDD，登记契约检查命令，再把每项验收条件关联到实施任务。
+For example, when adding a filter to order search, the agent first checks the existing API definition and empty-result behavior. If the public contract needs to change, the Full spec can declare CDD, register a contract check, and map each acceptance criterion to an implementation task.
 
-### 工程方法
+### Engineering methods
 
-规格驱动开发（SDD）是基础。Full 规格可通过 `Method:` 组合以下方法，具体规则见[工程方法说明](references/methods.md)。
+Specification-driven development (SDD) is the foundation. A Full spec can combine the following methods through its `Method:` field. See the [method rules](references/methods.md).
 
-| 方法 | 用途 |
+| Method | Purpose |
 | --- | --- |
-| BDD · 行为驱动开发 | 用 Given / When / Then 描述业务场景和边界条件 |
-| CDD · 契约驱动开发 | 关联接口契约，验证实现与契约的一致性 |
-| TDD · 测试驱动开发 | 记录测试先失败、修复后通过的过程 |
-| ADR · 架构决策记录 | 保存决策背景、备选方案、取舍及影响 |
+| BDD · Behavior-driven development | Describe business scenarios and edge cases with Given / When / Then |
+| CDD · Contract-driven development | Link the interface contract and verify that the implementation follows it |
+| TDD · Test-driven development | Record a failing test before the fix and a passing test afterward |
+| ADR · Architecture decision record | Record the decision context, options, trade-offs, and consequences |
 
-### 提示词与任务恢复
+### Prompts and resuming work
 
-[SKILL.md](SKILL.md) 定义核心规则。[流程配置](references/flow.toml) 将阶段绑定到[提示词](references/prompts/)。继续已有任务时，Agent 先用 `--flow` 读取阶段和阻断项，再加载对应指令。执行前按[任务模板](references/prompts/task.template.md) 说明任务、涉及文件、验收条件、约束和验证命令。
+[SKILL.md](SKILL.md) defines the core rules. The [flow configuration](references/flow.toml) maps stages to [prompts](references/prompts/). When resuming work, the agent uses `--flow` to read the current stage and blockers, then loads the corresponding instructions. Before execution, it follows the [task template](references/prompts/task.template.md) to state the task, affected files, acceptance criteria, constraints, and verification commands.
 
-## 常用命令
+## Common commands
 
-以下示例在目标项目根目录运行，假设 Skill 安装在 `.agents/skills/harness-coding/`，已有需求目录为 `specs/order-search/`。请按实际路径替换。开发本仓库时，可直接使用 `scripts/` 下的同名脚本。
+Run these examples from the target project root. They assume the Skill is installed under `.agents/skills/harness-coding/` and the existing work is recorded in `specs/order-search/`. Adjust both paths for your project. When developing this repository, use the scripts directly under `scripts/`.
 
 ```bash
-# 检查规格与任务记录
+# Validate the specification and task records
 python .agents/skills/harness-coding/scripts/artifact-check.py specs/order-search/
 
-# 查看当前阶段、下一项任务及阻断原因
+# Show the current stage, next task, and blockers
 python .agents/skills/harness-coding/scripts/artifact-check.py --flow specs/order-search/
 python .agents/skills/harness-coding/scripts/artifact-check.py --next specs/order-search/
 
-# 判断是否满足交付条件，并按需输出报告
+# Check delivery readiness and print a report on demand
 python .agents/skills/harness-coding/scripts/artifact-check.py --require-close specs/order-search/
 python .agents/skills/harness-coding/scripts/derive-report.py specs/order-search/
 ```
 
-普通校验允许存在待办任务。`--flow` 和 `--next` 只读取进度。`--require-close` 只有在流程到达 `close` 且没有阻断项时才返回 `0`。未解决的重大评审意见或尚未确认的安全假设会阻止关闭。
+Ordinary validation allows pending tasks. `--flow` and `--next` only read progress. `--require-close` returns `0` when the workflow reaches `close` with no blockers. Open major review findings and unconfirmed safety assumptions can prevent closure.
 
-### 质量门禁与验证证据
+### Quality gates and evidence
 
-项目在任务行中用 `verify:` 登记测试命令，用 `verify[lint]:` 等字段登记其他检查。执行顺序为静态检查、格式、类型、构建、测试和已声明的契约检查。豁免项需要在 `## Gate Exemptions` 中说明原因和范围。
+Register a test command with `verify:` on the task line. Use fields such as `verify[lint]:` for other checks. Gates run in this order when applicable: lint, format, type, build, test, and contract. Record the reason and scope for each exemption under `## Gate Exemptions`.
 
-需要可追溯的验证记录时，在 Full 的 `spec.md` 首个二级标题之前加入以下字段。
+For traceable verification, add these fields before the first level-two heading in the Full `spec.md`.
 
 ```text
 Evidence: journal
 Quality-Gates: strict
 ```
 
-执行下列命令会运行 T1 登记的测试，并将结果追加到需求目录中的 `evidence.jsonl`。严格模式要求已勾选任务的测试和其他已登记检查都有匹配的通过记录。
+The following command runs the registered test for T1 and appends the result to `evidence.jsonl` in the work directory. Strict mode requires matching passing evidence for the test and other registered checks on each completed task.
 
 ```bash
 python .agents/skills/harness-coding/scripts/artifact-check.py --run-gate specs/order-search/ T1 test
 ```
 
-迁移旧任务时，可先用 `artifact-check.py --migrate specs/ --dry-run` 预览门禁豁免变更，确认后去掉 `--dry-run` 执行。查找其他可用技能时，可用 `find-skill.py "查询词"`。详见[流程与证据规则](references/flow.md)。
+For legacy work, preview gate exemption changes with `artifact-check.py --migrate specs/ --dry-run`. Review the preview, then remove `--dry-run` to apply the changes. Use `find-skill.py "<query>"` to find other available skills. See the [workflow and evidence rules](references/flow.md).
 
-## 仓库结构
+## Repository layout
 
-| 路径 | 内容 |
+| Path | Contents |
 | --- | --- |
-| [SKILL.md](SKILL.md) | Skill 入口和按需加载规则 |
-| [references/](references/) | 能力约定、流程配置、工程方法、提示词与文档模板 |
-| [scripts/](scripts/) | 三个运行时入口、Python 内核、构建和发布工具 |
-| [fixtures/](fixtures/) 与 [tests/](tests/) | 回归样例和单元测试 |
-| [evals/](evals/) | 独立会话评估脚本、评分标准和历史结果 |
-| [docs/](docs/) | 架构决策与维护计划 |
-| `specs/` | 当前项目按需创建的需求目录 |
-| `dist/` | 本地构建产物与评估输出 |
+| [SKILL.md](SKILL.md) | Skill entry point and rules for loading instructions on demand |
+| [references/](references/) | Capability contract, workflow configuration, methods, prompts, and templates |
+| [scripts/](scripts/) | Three runtime entry points, the Python core, and build and release tools |
+| [fixtures/](fixtures/) and [tests/](tests/) | Regression fixtures and unit tests |
+| [evals/](evals/) | Independent session runners, scoring criteria, and historical results |
+| [docs/](docs/) | Architecture decisions and maintenance plans |
+| `specs/` | Work records created as needed in the project |
+| `dist/` | Local build artifacts and evaluation output |
 
-安装包包含 `SKILL.md`、`LICENSE`、`references/`、三个运行时入口和 `scripts/hc/` 下的 Python 模块。开发工具和评估材料仅用于维护源码仓库。
+The installation bundle contains `SKILL.md`, `LICENSE`, `references/`, the three runtime entry points, and the Python modules under `scripts/hc/`. Development tools and evaluation materials live in the source repository.
 
-## 开发与验证
+## Development and verification
 
-发布工作流使用 Python 3.12。在仓库根目录执行以下命令，开发依赖版本由 [requirements-dev.txt](requirements-dev.txt) 固定。
+The release workflow uses Python 3.12. Run these commands from the repository root. Development dependencies are pinned in [requirements-dev.txt](requirements-dev.txt).
 
 ```bash
 python -m pip install -r requirements-dev.txt
@@ -152,4 +152,4 @@ python scripts/build-dist.py
 python scripts/build-dist.py --check
 ```
 
-当 `specs/` 中有需求记录时，额外运行 `python scripts/artifact-check.py specs/`。独立会话的运行方式与结果见[行为评估说明](evals/README.md)。
+If `specs/` contains work records, also run `python scripts/artifact-check.py specs/`. See the [behavior evaluation guide](evals/README.md) for independent session commands and results.
